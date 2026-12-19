@@ -127,14 +127,6 @@
       .toast-pos { bottom: 1.5rem; }
     }
 
-    /* Subtle phone shell backdrop on wide screens when Phone Preview Mode is active */
-    html.phone-preview-active body {
-      background: color-mix(in srgb, var(--foreground) 5%, var(--background));
-    }
-    .phone-bezel {
-      box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.35), 0 0 0 1px color-mix(in srgb, var(--border) 90%, transparent);
-    }
-
     .il-plate {
       background: #f5c518;
       color: #111827;
@@ -182,7 +174,7 @@
     #print-root { display: none; }
     @media print {
       body { background: #ffffff !important; color: #0f172a !important; }
-      #desktop-mode-bar, #viewport-frame, #app, #modal-root, #toast-root { display: none !important; }
+      #app, #modal-root, #toast-root { display: none !important; }
       #print-root {
         display: block !important;
         padding: 16px;
@@ -195,13 +187,10 @@
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen transition-colors duration-150">
-  <div id="desktop-mode-bar" class="hidden"></div>
-  <div id="viewport-frame" class="min-h-screen w-full">
-    <div id="app" class="min-h-screen flex flex-col md:flex-row"></div>
-    <div id="modal-root"></div>
-    <div id="toast-root" class="fixed toast-pos left-4 right-4 md:right-auto md:left-6 z-50 flex flex-col items-center md:items-start gap-2 pointer-events-none"></div>
-  </div>
+  <div id="app" class="min-h-screen flex flex-col md:flex-row"></div>
+  <div id="modal-root"></div>
   <div id="print-root"></div>
+  <div id="toast-root" class="fixed toast-pos left-4 right-4 md:right-auto md:left-6 z-50 flex flex-col items-center md:items-start gap-2 pointer-events-none"></div>
 
   <script>
   (() => {
@@ -755,7 +744,6 @@
           requireMaintenancePhoto: true,
           theme: 'system',
           colorScheme: 'carlendar',
-          viewMode: 'phone',
           customPrimary: '#103623',
           customSecondary: '#8a4baf'
         },
@@ -813,13 +801,10 @@
         parsed.isSampleMode = typeof parsed.isSampleMode === 'boolean' ? parsed.isSampleMode : (parsed.vehicles.length === 1 && parsed.vehicles[0].id === 'veh_sample_1');
         parsed.sampleBannerDismissed = Boolean(parsed.sampleBannerDismissed);
         parsed.modules = Object.assign({ trips: false, gear: false, fuel: false }, parsed.modules || {});
-        parsed.preferences = Object.assign({ requireMaintenancePhoto: true, theme: 'system', colorScheme: 'carlendar', viewMode: 'phone', customPrimary: '#103623', customSecondary: '#8a4baf' }, parsed.preferences || {});
+        parsed.preferences = Object.assign({ requireMaintenancePhoto: true, theme: 'system', colorScheme: 'carlendar', customPrimary: '#103623', customSecondary: '#8a4baf' }, parsed.preferences || {});
         if (prevVersion < 2) parsed.preferences.requireMaintenancePhoto = true;
-        if (prevVersion < 4) {
-          parsed.preferences.viewMode = 'phone';
-          if (parsed.isSampleMode && parsed.preferences.colorScheme === 'default') {
-            parsed.preferences.colorScheme = 'carlendar';
-          }
+        if (prevVersion < 4 && parsed.isSampleMode && parsed.preferences.colorScheme === 'default') {
+          parsed.preferences.colorScheme = 'carlendar';
         }
 
         parsed.vehicles = parsed.vehicles.map((v, idx) => ({
@@ -907,19 +892,8 @@
       style.setProperty('--chart-2', cols.secondary);
     }
 
-    function isWideViewport() {
-      return typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth >= 768;
-    }
-
-    function isPhonePreview() {
-      return isWideViewport() && (appState.preferences?.viewMode || 'phone') === 'phone';
-    }
-
     function scrollToTop() {
-      const scroller = document.getElementById('main-scroll');
-      if (scroller && typeof scroller.scrollTo === 'function') {
-        scroller.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (typeof window.scrollTo === 'function') {
+      if (typeof window.scrollTo === 'function') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     }
@@ -980,41 +954,32 @@
     }
 
     function modalBackdropClass(centerInLightbox = false) {
-      if (isPhonePreview()) {
-        return centerInLightbox
-          ? 'absolute inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2.5 overflow-hidden'
-          : 'absolute inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end justify-center overflow-hidden';
-      }
       return centerInLightbox
         ? 'fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4'
         : 'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto';
     }
 
     function modalSheetClass(desktopMaxW = 'sm:max-w-md') {
-      if (isPhonePreview()) {
-        return 'w-full max-h-[88%] rounded-t-3xl bg-[var(--card)] border-t border-[var(--border)] shadow-2xl overflow-hidden sheet-enter flex flex-col';
-      }
       return `w-full ${desktopMaxW} rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border-t sm:border border-[var(--border)] shadow-2xl overflow-hidden sheet-enter`;
     }
 
     function sheetHandle() {
-      return `<div class="${isPhonePreview() ? 'flex' : 'sm:hidden flex'} justify-center pt-2.5 pb-1 shrink-0"><span class="w-10 h-1 rounded-full bg-[var(--border)]"></span></div>`;
+      return `<div class="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0"><span class="w-10 h-1 rounded-full bg-[var(--border)]"></span></div>`;
     }
 
     function showConfirmModal({ title, message, confirmLabel = 'אישור', danger = false, onConfirm }) {
       const root = document.getElementById('modal-root');
-      const phone = isPhonePreview();
       root.innerHTML = `
         <div class="${modalBackdropClass()}" id="modal-backdrop">
           <div class="${modalSheetClass('sm:max-w-sm')} p-5 pb-safe space-y-4" role="dialog" aria-modal="true">
             ${sheetHandle()}
             <div class="space-y-1.5">
               <h3 class="text-base font-bold">${escapeHtml(title)}</h3>
-              <p class="${phone ? 'text-sm' : 'text-sm sm:text-xs'} text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(message)}</p>
+              <p class="text-sm sm:text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(message)}</p>
             </div>
-            <div class="${phone ? 'grid grid-cols-2' : 'grid grid-cols-2 sm:flex sm:items-center sm:justify-end'} gap-2 pt-1">
-              <button id="modal-cancel-btn" class="${phone ? 'min-h-[44px] py-2.5 text-sm' : 'min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 text-sm sm:text-xs'} px-4 rounded-xl border border-[var(--border)] font-medium cursor-pointer hover:opacity-80">ביטול</button>
-              <button id="modal-confirm-btn" class="${phone ? 'min-h-[44px] py-2.5 text-sm' : 'min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 text-sm sm:text-xs'} px-4 rounded-xl font-semibold text-white cursor-pointer hover:opacity-90" style="background: ${danger ? 'var(--error)' : 'var(--primary)'};">${escapeHtml(confirmLabel)}</button>
+            <div class="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 pt-1">
+              <button id="modal-cancel-btn" class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 text-sm sm:text-xs px-4 rounded-xl border border-[var(--border)] font-medium cursor-pointer hover:opacity-80">ביטול</button>
+              <button id="modal-confirm-btn" class="min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 text-sm sm:text-xs px-4 rounded-xl font-semibold text-white cursor-pointer hover:opacity-90" style="background: ${danger ? 'var(--error)' : 'var(--primary)'};">${escapeHtml(confirmLabel)}</button>
             </div>
           </div>
         </div>
@@ -1365,11 +1330,10 @@
       function drawEditor() {
         const root = document.getElementById('modal-root');
         const shapeDef = VEHICLE_SHAPES[draft.shape] || VEHICLE_SHAPES.sedan;
-        const phone = isPhonePreview();
 
         root.innerHTML = `
           <div class="${modalBackdropClass()}" id="veh-editor-backdrop">
-            <form id="veh-editor-form" class="${modalSheetClass('sm:max-w-xl')} my-0 ${phone ? '' : 'sm:my-auto'}">
+            <form id="veh-editor-form" class="${modalSheetClass('sm:max-w-xl')} my-0 sm:my-auto">
               ${sheetHandle()}
               <div class="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
                 <div class="min-w-0">
@@ -1385,7 +1349,7 @@
                 `).join('')}
               </div>
 
-              <div class="p-4 ${phone ? '' : 'sm:p-5'} max-h-[60vh] overflow-y-auto space-y-4 flex-1">
+              <div class="p-4 sm:p-5 max-h-[60vh] overflow-y-auto space-y-4 flex-1">
                 ${draft.tab === 'details' ? `
                   <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1461,7 +1425,7 @@
                     ` : ''}
                   </div>
 
-                  <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2'} gap-3 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <label class="space-y-1 block">
                       <span class="text-[var(--muted-foreground)]">שם / כינוי הרכב *</span>
                       <input name="nickname" required value="${escapeHtml(draft.nickname)}" placeholder="למשל: הג'ימני / הרכב המשפחתי" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
@@ -1478,13 +1442,13 @@
                       <span class="text-[var(--muted-foreground)]">ק"מ נוכחי</span>
                       <input name="currentKm" type="number" inputmode="numeric" min="0" value="${escapeHtml(draft.currentKm)}" placeholder="78420" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
                     </label>
-                    <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                    <label class="space-y-1 block sm:col-span-2">
                       <span class="text-[var(--muted-foreground)]">מידת צמיג</span>
                       <input name="tireSize" dir="ltr" value="${escapeHtml(draft.tireSize)}" placeholder="215/75R15 96S" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums text-right" />
                     </label>
                   </div>
                 ` : draft.tab === 'specs' ? `
-                  <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2'} gap-3 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <label class="space-y-1 block">
                       <span class="text-[var(--muted-foreground)]">סוג דלק / הנעה</span>
                       <select name="fuelType" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs">
@@ -1504,13 +1468,13 @@
                       <span class="text-[var(--muted-foreground)]">לחץ אוויר אחורי</span>
                       <input name="tirePressureRear" dir="ltr" value="${escapeHtml(draft.tirePressureRear)}" placeholder="34 PSI" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums text-right" />
                     </label>
-                    <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                    <label class="space-y-1 block sm:col-span-2">
                       <span class="text-[var(--muted-foreground)]">לחץ אוויר לשטח (אופציונלי)</span>
                       <input name="tirePressureOffroad" dir="ltr" value="${escapeHtml(draft.tirePressureOffroad)}" placeholder="22 PSI" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums text-right" />
                     </label>
                   </div>
                 ` : `
-                  <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2'} gap-3.5 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                     <label class="space-y-1 block">
                       <span class="text-[var(--muted-foreground)]">מועד טסט שנתי</span>
                       <input name="testDate" type="date" value="${escapeHtml(draft.testDate)}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
@@ -1519,7 +1483,7 @@
                       <span class="text-[var(--muted-foreground)]">תאריך לטיפול תקופתי</span>
                       <input name="serviceDate" type="date" value="${escapeHtml(draft.serviceDate)}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                     </label>
-                    <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                    <label class="space-y-1 block sm:col-span-2">
                       <span class="text-[var(--muted-foreground)]">ק"מ לטיפול הבא</span>
                       <input name="serviceNextKm" type="number" inputmode="numeric" min="0" value="${escapeHtml(draft.serviceNextKm)}" placeholder="90000" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
                       <span class="text-[11px] text-[var(--muted-foreground)] block">ההתראה תופיע לפי המוקדם מבין התאריך או הקילומטראז'.</span>
@@ -1738,21 +1702,6 @@
       `;
     }
 
-    function renderViewModeToggle(compact = false) {
-      const mode = appState.preferences?.viewMode || 'phone';
-      const btnCls = compact ? 'flex-1 py-1.5 px-2 text-xs' : 'py-1.5 px-3 text-xs';
-      return `
-        <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--background)] border border-[var(--border)] ${compact ? 'w-full' : ''}">
-          <button type="button" data-action="set-view-mode" data-mode="phone" class="${btnCls} rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${mode === 'phone' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}">
-            ${ICONS.smartphone}<span>מצב טלפון</span>
-          </button>
-          <button type="button" data-action="set-view-mode" data-mode="desktop" class="${btnCls} rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${mode === 'desktop' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}">
-            ${ICONS.monitor}<span>מצב מחשב</span>
-          </button>
-        </div>
-      `;
-    }
-
     function renderVehicleAvatar(v, size = 'md') {
       const dims = size === 'sm' ? 'w-8 h-8 rounded-xl' : size === 'lg' ? 'w-12 h-12 sm:w-14 sm:h-14 rounded-2xl' : 'w-10 h-10 rounded-xl';
       const iconCls = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-5 h-5';
@@ -1835,7 +1784,6 @@
     // =========================================================================
     function renderDashboard() {
       const v = getActiveVehicle();
-      const phone = isPhonePreview();
       const testUrg = getDateUrgency(v.deadlines.testDate);
       const serviceUrg = getServiceUrgency(v);
       const mandUrg = getDateUrgency(v.deadlines.mandatoryInsDate);
@@ -1849,14 +1797,14 @@
       const deadlineCard = ({ title, urg, primary, secondary, icsDate, icsTitle }) => {
         const barColor = urg.level === 'error' ? 'var(--error)' : urg.level === 'warning' ? 'var(--warning)' : urg.level === 'success' ? 'var(--success)' : 'var(--border)';
         return `
-          <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-3' : 'p-3 sm:p-4'} flex flex-col justify-between gap-2.5 min-w-0">
+          <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
             <div class="flex items-center justify-between gap-1.5">
               <span class="text-xs font-semibold text-[var(--muted-foreground)] truncate">${escapeHtml(title)}</span>
               ${renderStatusBadge(urg.level, urg.badge)}
             </div>
             <div class="min-w-0">
-              <div class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold tabular-nums leading-tight truncate">${escapeHtml(primary)}</div>
-              <div class="${phone ? 'text-[11px]' : 'text-[11px] sm:text-xs'} text-[var(--muted-foreground)] mt-0.5 truncate">${escapeHtml(secondary)}</div>
+              <div class="text-sm sm:text-base font-bold tabular-nums leading-tight truncate">${escapeHtml(primary)}</div>
+              <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)] mt-0.5 truncate">${escapeHtml(secondary)}</div>
             </div>
             <div class="space-y-2">
               <div class="w-full h-1.5 rounded-full bg-[var(--secondary)] overflow-hidden">
@@ -1875,7 +1823,7 @@
       };
 
       return `
-        <div class="${phone ? 'space-y-4' : 'space-y-4 sm:space-y-6'} fade-in">
+        <div class="space-y-4 sm:space-y-6 fade-in">
           ${appState.isSampleMode && !appState.sampleBannerDismissed ? `
             <div class="rounded-2xl border border-[var(--border)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 10%, var(--card));">
               <span>מוצגים נתוני דוגמה להתרשמות.</span>
@@ -1887,7 +1835,7 @@
           ` : ''}
 
           <!-- Desktop-only Page Header (on mobile/phone mode the Top Bar already anchors the user cleanly!) -->
-          <div class="${phone ? 'hidden' : 'hidden md:flex'} items-center justify-between gap-3">
+          <div class="hidden md:flex items-center justify-between gap-3">
             <div>
               <h1 class="text-2xl font-bold tracking-tight">סקירה כללית</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">מצב הרכב, מועדים קרובים ומסמכים בשליפה מהירה</p>
@@ -1903,7 +1851,7 @@
           </div>
 
           <!-- Compact Mobile-First Vehicle Hero Card -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-4">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-4">
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
                 ${v.photoId && PhotoDB.cache.get(v.photoId) ? `
@@ -1911,10 +1859,10 @@
                 ` : renderVehicleAvatar(v, 'lg')}
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
-                    <h2 class="${phone ? 'text-base' : 'text-base sm:text-lg'} font-bold leading-tight truncate">${escapeHtml(v.nickname || 'הרכב שלי')}</h2>
+                    <h2 class="text-base sm:text-lg font-bold leading-tight truncate">${escapeHtml(v.nickname || 'הרכב שלי')}</h2>
                     ${v.year ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] tabular-nums shrink-0">${escapeHtml(v.year)}</span>` : ''}
                   </div>
-                  <p class="${phone ? 'text-xs' : 'text-xs sm:text-sm'} text-[var(--muted-foreground)] mt-0.5 truncate">${escapeHtml(v.makeModel || 'לא הוזן דגם')}</p>
+                  <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5 truncate">${escapeHtml(v.makeModel || 'לא הוזן דגם')}</p>
                   <div class="mt-1.5">${renderLicensePlate(v.plate, true)}</div>
                 </div>
               </div>
@@ -1934,15 +1882,15 @@
                     <button type="submit" class="px-2 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">✓</button>
                     <button type="button" data-action="cancel-quick-km" class="text-xs text-[var(--muted-foreground)] px-1 cursor-pointer">✕</button>
                   </form>
-                ` : `<div class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold tabular-nums mt-0.5 truncate">${formatNumber(v.currentKm)}</div>`}
+                ` : `<div class="text-sm sm:text-base font-bold tabular-nums mt-0.5 truncate">${formatNumber(v.currentKm)}</div>`}
               </div>
               <div class="min-w-0">
                 <div class="text-[11px] text-[var(--muted-foreground)]">צמיג</div>
-                <div dir="ltr" class="${phone ? 'text-xs' : 'text-xs sm:text-sm'} font-bold tabular-nums mt-0.5 truncate text-right">${escapeHtml(v.tireSize || '—')}</div>
+                <div dir="ltr" class="text-xs sm:text-sm font-bold tabular-nums mt-0.5 truncate text-right">${escapeHtml(v.tireSize || '—')}</div>
               </div>
               <div class="min-w-0">
                 <div class="text-[11px] text-[var(--muted-foreground)]">תחזוקה ${curYear}</div>
-                <div class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold tabular-nums mt-0.5 truncate">${formatCurrency(yearMaintCost)}</div>
+                <div class="text-sm sm:text-base font-bold tabular-nums mt-0.5 truncate">${formatCurrency(yearMaintCost)}</div>
               </div>
             </div>
 
@@ -1981,11 +1929,11 @@
           <!-- 2x2 Deadlines Grid (All 4 Visible Immediately Above the Fold on Mobile!) -->
           <section class="space-y-2.5">
             <div class="flex items-center justify-between gap-2 px-0.5">
-              <h2 class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold">מועדים קרובים</h2>
+              <h2 class="text-sm sm:text-base font-bold">מועדים קרובים</h2>
               <button data-action="edit-vehicle-deadlines" data-id="${v.id}" class="text-xs text-[var(--link)] hover:underline cursor-pointer py-1">עריכת מועדים</button>
             </div>
 
-            <div class="${phone ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3'}">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               ${deadlineCard({ title: 'טסט שנתי', urg: testUrg, primary: testUrg.headline, secondary: v.deadlines.testDate ? formatDateHE(v.deadlines.testDate) : 'לא הוגדר', icsDate: v.deadlines.testDate, icsTitle: `טסט שנתי — ${v.nickname}${v.plate ? ' (' + formatIsraeliPlate(v.plate) + ')' : ''}` })}
               ${deadlineCard({ title: 'טיפול תקופתי', urg: serviceUrg, primary: serviceUrg.primaryLine, secondary: serviceUrg.secondaryLine, icsDate: v.deadlines.serviceDate, icsTitle: `טיפול תקופתי — ${v.nickname}${v.plate ? ' (' + formatIsraeliPlate(v.plate) + ')' : ''}` })}
               ${deadlineCard({ title: 'ביטוח חובה', urg: mandUrg, primary: mandUrg.headline, secondary: v.deadlines.mandatoryInsDate ? formatDateHE(v.deadlines.mandatoryInsDate) : 'לא הוגדר', icsDate: v.deadlines.mandatoryInsDate, icsTitle: `חידוש ביטוח חובה — ${v.nickname}` })}
@@ -1997,17 +1945,17 @@
           <section id="doc-wallet-section" class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h2 class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold">ארנק מסמכים (אופליין)</h2>
+                <h2 class="text-sm sm:text-base font-bold">ארנק מסמכים (אופליין)</h2>
                 <p class="text-xs text-[var(--muted-foreground)] mt-0.5">רישיון רכב, ביטוח וטסט — שליפה מיידית בלי קליטה</p>
               </div>
               <span class="text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">${docsSavedCount}/4</span>
             </div>
-            <div class="${phone ? 'flex gap-2.5 overflow-x-auto no-scrollbar pb-0.5' : 'flex sm:grid sm:grid-cols-4 gap-2.5 overflow-x-auto no-scrollbar pb-0.5'}">
+            <div class="flex sm:grid sm:grid-cols-4 gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
               ${DOCUMENT_SLOTS.map(slot => {
                 const pid = v.documents?.[slot.key] || null;
                 const thumb = pid ? PhotoDB.cache.get(pid) : null;
                 return `
-                  <div class="${phone ? 'w-36 shrink-0' : 'w-36 sm:w-auto shrink-0'} rounded-xl border border-[var(--border)] bg-[var(--background)] p-2.5 flex flex-col justify-between gap-2">
+                  <div class="w-36 sm:w-auto shrink-0 rounded-xl border border-[var(--border)] bg-[var(--background)] p-2.5 flex flex-col justify-between gap-2">
                     <div class="flex items-center justify-between gap-1">
                       <span class="text-xs font-bold truncate">${slot.short}</span>
                       ${pid ? `<span class="w-2 h-2 rounded-full shrink-0" style="background: var(--success);"></span>` : ''}
@@ -2043,7 +1991,6 @@
 
     function renderMaintenance() {
       const v = getActiveVehicle();
-      const phone = isPhonePreview();
       const editingRecord = ui.maintEditingId ? v.maintenance.find(m => m.id === ui.maintEditingId) : null;
 
       const searchQ = ui.maintSearch.trim().toLowerCase();
@@ -2058,24 +2005,24 @@
       const photoRequired = appState.preferences.requireMaintenancePhoto;
 
       return `
-        <div class="${phone ? 'space-y-4' : 'space-y-4 sm:space-y-5'} fade-in">
+        <div class="space-y-4 sm:space-y-5 fade-in">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 class="${phone ? 'text-lg' : 'text-lg sm:text-2xl'} font-bold tracking-tight">יומן תחזוקה</h1>
+              <h1 class="text-lg sm:text-2xl font-bold tracking-tight">יומן תחזוקה</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">מוסך, חירום והיסטוריית טיפולים</p>
             </div>
             <div class="flex items-center gap-2">
               <button data-action="open-dossier" class="min-h-[42px] inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:opacity-85 cursor-pointer">
                 ${ICONS.share} <span>תיק למכירה</span>
               </button>
-              <button data-action="toggle-maint-form" class="${phone ? 'hidden' : 'hidden md:inline-flex'} items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+              <button data-action="toggle-maint-form" class="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
                 ${ui.maintFormOpen ? ICONS.close : ICONS.plus} <span>${ui.maintFormOpen ? 'סגירת טופס' : 'הוספת טיפול'}</span>
               </button>
             </div>
           </div>
 
           <!-- Pinned Garage & Emergency -->
-          <div class="grid grid-cols-1 ${phone ? '' : 'lg:grid-cols-2'} gap-3">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4">
               ${ui.editingGarage ? `
                 <form id="garage-form" class="space-y-3">
@@ -2083,8 +2030,8 @@
                     <span class="text-xs font-bold">עריכת מוסך מועדף</span>
                     <button type="button" data-action="cancel-edit-garage" class="text-xs text-[var(--muted-foreground)] py-1 px-2 cursor-pointer">ביטול</button>
                   </div>
-                  <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2'} gap-2.5 text-xs">
-                    <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <label class="space-y-1 block sm:col-span-2">
                       <span class="text-[var(--muted-foreground)]">שם המוסך</span>
                       <input name="name" value="${escapeHtml(v.garage.name)}" placeholder="מוסך הדרך המהירה" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                     </label>
@@ -2106,7 +2053,7 @@
                       <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)]">מוסך מועדף</span>
                       <button data-action="start-edit-garage" class="inline-flex items-center gap-1 text-xs text-[var(--link)] py-1 cursor-pointer">עריכה</button>
                     </div>
-                    <div class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold truncate">${escapeHtml(v.garage.name || 'לא הוגדר מוסך מועדף')}</div>
+                    <div class="text-sm sm:text-base font-bold truncate">${escapeHtml(v.garage.name || 'לא הוגדר מוסך מועדף')}</div>
                     <div class="text-xs text-[var(--muted-foreground)] truncate">
                       ${v.garage.mechanic ? escapeHtml(v.garage.mechanic) : 'ניתן להוסיף איש קשר וטלפון'}${v.garage.phone ? ` · <span dir="ltr" class="tabular-nums">${escapeHtml(v.garage.phone)}</span>` : ''}
                     </div>
@@ -2125,7 +2072,7 @@
                     <span class="text-xs font-bold">עריכת חירום / גרר</span>
                     <button type="button" data-action="cancel-edit-emergency" class="text-xs text-[var(--muted-foreground)] py-1 px-2 cursor-pointer">ביטול</button>
                   </div>
-                  <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2'} gap-2.5 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <label class="space-y-1 block">
                       <span class="text-[var(--muted-foreground)]">שירות / חברת ביטוח</span>
                       <input name="label" value="${escapeHtml(v.emergency.label)}" placeholder="שגריר / סוכן ביטוח" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
@@ -2144,7 +2091,7 @@
                       <span class="text-xs font-semibold px-2 py-0.5 rounded-md" style="background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error);">חירום וגרר</span>
                       <button data-action="start-edit-emergency" class="inline-flex items-center gap-1 text-xs text-[var(--link)] py-1 cursor-pointer">עריכה</button>
                     </div>
-                    <div class="${phone ? 'text-sm' : 'text-sm sm:text-base'} font-bold truncate">${escapeHtml(v.emergency.label || 'שירותי דרך וגרר')}</div>
+                    <div class="text-sm sm:text-base font-bold truncate">${escapeHtml(v.emergency.label || 'שירותי דרך וגרר')}</div>
                     <div class="text-xs text-[var(--muted-foreground)]">${v.emergency.phone ? `<span dir="ltr" class="tabular-nums">${escapeHtml(v.emergency.phone)}</span>` : 'ניתן להוסיף מספר מוקד גרירה'}</div>
                   </div>
                   ${v.emergency.phone ? `
@@ -2157,7 +2104,7 @@
 
           <!-- Add / Edit Maintenance Form -->
           ${ui.maintFormOpen ? `
-            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} fade-in">
+            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 fade-in">
               <form id="maint-form" class="space-y-4">
                 <div class="flex items-center justify-between">
                   <h2 class="text-sm font-bold">${editingRecord ? 'עריכת רשומת טיפול' : 'הוספת רשומת תחזוקה'}</h2>
@@ -2193,7 +2140,7 @@
                   ` : `<p class="text-xs text-[var(--muted-foreground)]">${photoRequired ? 'צירוף קבלה מוגדר כחובה (ניתן לשנות בהגדרות).' : 'התמונה מותאמת אוטומטית לשמירה מהירה במכשיר.'}</p>`}
                 </div>
 
-                <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2 lg:grid-cols-3'} gap-3 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">תאריך *</span>
                     <input name="date" type="date" required value="${escapeHtml(editingRecord ? editingRecord.date : todayISO())}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
@@ -2227,7 +2174,7 @@
                   <textarea name="notes" rows="2" placeholder="פירוט העבודה שבוצעה, חלקים, המלצות..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs">${escapeHtml(editingRecord ? editingRecord.notes : '')}</textarea>
                 </label>
 
-                <div class="${phone ? 'grid grid-cols-2' : 'grid grid-cols-2 sm:flex sm:justify-end'} gap-2 pt-1">
+                <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
                   <button type="button" data-action="close-maint-form" class="min-h-[44px] px-4 py-2 rounded-xl border border-[var(--border)] text-xs cursor-pointer">ביטול</button>
                   <button type="submit" class="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer hover:opacity-90">${editingRecord ? 'שמירת שינויים' : 'שמירת רשומה'}</button>
                 </div>
@@ -2237,7 +2184,7 @@
 
           <!-- Filter, Search & History -->
           <section class="space-y-3">
-            <div class="flex flex-col ${phone ? '' : 'sm:flex-row sm:items-center'} justify-between gap-2.5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 ${['הכל', ...ACTION_TYPES].map(type => {
                   const active = ui.maintFilterType === type;
@@ -2245,7 +2192,7 @@
                 }).join('')}
               </div>
 
-              <div class="relative ${phone ? 'w-full' : 'w-full sm:w-56'}">
+              <div class="relative w-full sm:w-56">
                 <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] pointer-events-none">${ICONS.search}</span>
                 <input id="maint-search-input" type="search" value="${escapeHtml(ui.maintSearch)}" placeholder="חיפוש לפי הערה או מוסך..." class="w-full min-h-[42px] rounded-xl border border-[var(--border)] bg-[var(--card)] pr-9 pl-3 py-1.5 text-xs" />
               </div>
@@ -2329,8 +2276,6 @@
     }
 
     function renderSettings() {
-      const phone = isPhonePreview();
-      const wide = isWideViewport();
       const curTheme = appState.preferences.theme || 'system';
       const curScheme = appState.preferences.colorScheme || 'carlendar';
       const effMode = getEffectiveColorMode();
@@ -2342,12 +2287,12 @@
       return `
         <div class="space-y-5 fade-in">
           <div>
-            <h1 class="${phone ? 'text-lg' : 'text-lg sm:text-2xl'} font-bold tracking-tight">הגדרות</h1>
+            <h1 class="text-lg sm:text-2xl font-bold tracking-tight">הגדרות</h1>
             <p class="text-xs text-[var(--muted-foreground)] mt-0.5">ניהול רכבים, מודולים, צבעי האפליקציה וגיבוי</p>
           </div>
 
           <!-- 1. My Vehicles Management (Top Priority) -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-3">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="text-base font-bold">הרכבים שלי (${appState.vehicles.length})</h2>
@@ -2380,7 +2325,7 @@
           </section>
 
           <!-- 2. Module Toggles -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'}">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
             <div class="mb-1">
               <h2 class="text-base font-bold">מודולים ותוספים</h2>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">מופיעים מיידית בסרגל התחתון (עד 5 לשוניות נוחות לאגודל)</p>
@@ -2392,8 +2337,8 @@
             </div>
           </section>
 
-          <!-- 3. Appearance: View Mode + Light/Dark + Dual-Color Scheme -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-5">
+          <!-- 3. Appearance: Light/Dark + Dual-Color Scheme -->
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-5">
             <div class="space-y-3">
               <div>
                 <h2 class="text-base font-bold">מראה ותצוגה</h2>
@@ -2405,12 +2350,6 @@
                   return `<button type="button" data-action="set-theme" data-theme-val="${opt.id}" class="min-h-[42px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">${opt.icon}<span>${opt.label}</span></button>`;
                 }).join('')}
               </div>
-              ${wide ? `
-                <div class="space-y-1.5 pt-1">
-                  <div class="text-xs font-semibold text-[var(--muted-foreground)]">פריסת מסך במחשב</div>
-                  ${renderViewModeToggle(true)}
-                </div>
-              ` : ''}
             </div>
 
             <div class="pt-4 border-t border-[var(--card-border)] space-y-3.5">
@@ -2419,7 +2358,7 @@
                 <span class="text-[11px] text-[var(--muted-foreground)]">רמזור המועדים נשאר קבוע</span>
               </div>
 
-              <div class="grid grid-cols-2 ${phone ? '' : 'sm:grid-cols-3'} gap-2.5">
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 ${APP_COLOR_SCHEMES.map(p => {
                   const cols = p[effMode];
                   const selected = curScheme === p.id;
@@ -2482,13 +2421,13 @@
           </section>
 
           <!-- 4. Maintenance Preferences -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'}">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
             <h2 class="text-base font-bold mb-1">העדפות יומן טיפולים</h2>
             ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא תמונה.', appState.preferences.requireMaintenancePhoto, 'toggle-pref')}
           </section>
 
           <!-- 5. Install on Phone (PWA Guidance) -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-2.5">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <img src="${BRAND_ICON_URL}" alt="Carlendar" class="w-7 h-7 rounded-lg shrink-0" />
@@ -2502,12 +2441,12 @@
           </section>
 
           <!-- 6. Backup, Share Backup & Reset -->
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-3">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
             <div>
               <h2 class="text-base font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים, הרשימות והתמונות</p>
             </div>
-            <div class="${phone ? 'grid grid-cols-1' : 'grid grid-cols-1 sm:flex sm:flex-wrap'} gap-2 pt-1">
+            <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 pt-1">
               <button type="button" data-action="share-backup" class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer hover:opacity-90">
                 ${ICONS.share} <span>שיתוף / שמירת גיבוי</span>
               </button>
@@ -2529,7 +2468,6 @@
 
     function renderTrips() {
       const v = getActiveVehicle();
-      const phone = isPhonePreview();
       const editing = ui.tripEditingId ? v.trips.find(t => t.id === ui.tripEditingId) : null;
       const q = ui.tripSearch.trim().toLowerCase();
       const filtered = [...v.trips]
@@ -2540,27 +2478,27 @@
       const diffColor = (d) => d === 'מאתגר' ? 'var(--error)' : d === 'בינוני' ? 'var(--warning)' : 'var(--success)';
 
       return `
-        <div class="${phone ? 'space-y-4' : 'space-y-4 sm:space-y-5'} fade-in">
+        <div class="space-y-4 sm:space-y-5 fade-in">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 class="${phone ? 'text-lg' : 'text-lg sm:text-2xl'} font-bold tracking-tight">טיולים ומסלולים</h1>
+              <h1 class="text-lg sm:text-2xl font-bold tracking-tight">טיולים ומסלולים</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">קישורי ניווט, תמונות, טיפים ושיתוף לחברים</p>
             </div>
-            <button data-action="toggle-trip-form" class="${phone ? 'hidden' : 'hidden md:inline-flex'} items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+            <button data-action="toggle-trip-form" class="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
               ${ui.tripFormOpen ? ICONS.close : ICONS.plus} <span>${ui.tripFormOpen ? 'סגירת טופס' : 'מסלול חדש'}</span>
             </button>
           </div>
 
           ${ui.tripFormOpen ? `
-            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} fade-in">
+            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 fade-in">
               <form id="trip-form" class="space-y-4">
                 <div class="flex items-center justify-between">
                   <h2 class="text-sm font-bold">${editing ? 'עריכת מסלול' : 'הוספת מסלול חדש'}</h2>
                   <button type="button" data-action="close-trip-form" class="min-h-[36px] px-2 text-xs text-[var(--muted-foreground)] cursor-pointer">ביטול</button>
                 </div>
 
-                <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2 lg:grid-cols-4'} gap-3 text-xs">
-                  <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <label class="space-y-1 block sm:col-span-2">
                     <span class="text-[var(--muted-foreground)]">שם המסלול *</span>
                     <input name="name" required value="${escapeHtml(editing ? editing.name : '')}" placeholder="למשל: נחל צין ובור חוורים" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                   </label>
@@ -2574,15 +2512,15 @@
                       ${DIFFICULTY_LEVELS.map(d => `<option value="${d}" ${(editing ? editing.difficulty : 'קל') === d ? 'selected' : ''}>${d}</option>`).join('')}
                     </select>
                   </label>
-                  <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2 lg:col-span-4'}">
+                  <label class="space-y-1 block sm:col-span-2 lg:col-span-4">
                     <span class="text-[var(--muted-foreground)]">אזור בארץ</span>
                     <input name="region" value="${escapeHtml(editing ? editing.region : '')}" placeholder="צפון / נגב / מדבר יהודה..." class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                   </label>
-                  <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                  <label class="space-y-1 block sm:col-span-2">
                     <span class="text-[var(--muted-foreground)]">קישור לנקודת התחלה (Maps / Waze)</span>
                     <input name="startLink" type="url" inputmode="url" dir="ltr" value="${escapeHtml(editing ? editing.startLink : '')}" placeholder="https://maps.google.com/..." class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-right" />
                   </label>
-                  <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}">
+                  <label class="space-y-1 block sm:col-span-2">
                     <span class="text-[var(--muted-foreground)]">קישור למסלול (Off-Road / מפה)</span>
                     <input name="routeLink" type="url" inputmode="url" dir="ltr" value="${escapeHtml(editing ? editing.routeLink : '')}" placeholder="https://off-road.io/..." class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-right" />
                   </label>
@@ -2613,7 +2551,7 @@
                   ` : `<p class="text-xs text-[var(--muted-foreground)]">אפשר לבחור כמה תמונות יחד — הן מותאמות אוטומטית לשמירה מהירה.</p>`}
                 </div>
 
-                <div class="${phone ? 'grid grid-cols-2' : 'grid grid-cols-2 sm:flex sm:justify-end'} gap-2">
+                <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2">
                   <button type="button" data-action="close-trip-form" class="min-h-[44px] px-4 py-2 rounded-xl border border-[var(--border)] text-xs cursor-pointer">ביטול</button>
                   <button type="submit" class="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">${editing ? 'שמירת שינויים' : 'שמירת מסלול'}</button>
                 </div>
@@ -2621,14 +2559,14 @@
             </section>
           ` : ''}
 
-          <div class="flex flex-col ${phone ? '' : 'sm:flex-row sm:items-center'} justify-between gap-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               ${['הכל', ...DIFFICULTY_LEVELS].map(d => {
                 const active = ui.tripFilterDiff === d;
                 return `<button data-action="filter-trip-diff" data-diff="${d}" class="min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]'}">${d}</button>`;
               }).join('')}
             </div>
-            <div class="relative ${phone ? 'w-full' : 'w-full sm:w-56'}">
+            <div class="relative w-full sm:w-56">
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)] pointer-events-none">${ICONS.search}</span>
               <input id="trip-search-input" type="search" value="${escapeHtml(ui.tripSearch)}" placeholder="חיפוש מסלול או אזור..." class="w-full min-h-[42px] rounded-xl border border-[var(--border)] bg-[var(--card)] pr-9 pl-3 py-1.5 text-xs" />
             </div>
@@ -2643,7 +2581,7 @@
               <button data-action="toggle-trip-form" class="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">${ICONS.plus} <span>הוספת מסלול ראשון</span></button>
             </div>
           ` : `
-            <div class="grid grid-cols-1 ${phone ? '' : 'md:grid-cols-2'} gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               ${filtered.map(t => {
                 const startHref = normalizeSafeUrl(t.startLink);
                 const routeHref = normalizeSafeUrl(t.routeLink);
@@ -2690,7 +2628,6 @@
 
     function renderGear() {
       const v = getActiveVehicle();
-      const phone = isPhonePreview();
       const listKey = ui.gearActiveList;
       const items = v.gear[listKey] || [];
       const doneCount = items.filter(i => i.done).length;
@@ -2699,10 +2636,10 @@
       const tripDone = (v.gear.trip || []).filter(i => i.done).length;
 
       return `
-        <div class="${phone ? 'space-y-4' : 'space-y-4 sm:space-y-5'} fade-in">
+        <div class="space-y-4 sm:space-y-5 fade-in">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 class="${phone ? 'text-lg' : 'text-lg sm:text-2xl'} font-bold tracking-tight">ציוד וצ'קליסטים</h1>
+              <h1 class="text-lg sm:text-2xl font-bold tracking-tight">ציוד וצ'קליסטים</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">רשימות נפרדות עם איפוס מהיר</p>
             </div>
             <button data-action="reset-gear-list" class="min-h-[42px] inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] cursor-pointer">
@@ -2719,7 +2656,7 @@
             </button>
           </div>
 
-          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} space-y-4">
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-4">
             <div class="space-y-2">
               <div class="flex items-center justify-between text-xs">
                 <span class="font-bold">${listKey === 'car' ? 'ציוד קבוע ברכב' : 'הכנה לפני יציאה לטיול'}</span>
@@ -2769,7 +2706,6 @@
 
     function renderFuel() {
       const v = getActiveVehicle();
-      const phone = isPhonePreview();
       const stats = computeFuelAnalytics(v);
       const editing = ui.fuelEditingId ? v.fuel.find(f => f.id === ui.fuelEditingId) : null;
       const mode = editing ? editing.entryType : ui.fuelFormMode;
@@ -2777,36 +2713,36 @@
       const maxMonthTotal = Math.max(1, ...stats.months.map(m => m.total));
 
       return `
-        <div class="${phone ? 'space-y-4' : 'space-y-4 sm:space-y-5'} fade-in">
+        <div class="space-y-4 sm:space-y-5 fade-in">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 class="${phone ? 'text-lg' : 'text-lg sm:text-2xl'} font-bold tracking-tight">דלק והוצאות</h1>
+              <h1 class="text-lg sm:text-2xl font-bold tracking-tight">דלק והוצאות</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">צריכת דלק ממוצעת וסיכום חודשי</p>
             </div>
             <div class="flex items-center gap-2">
               <button data-action="open-fuel-form" data-mode="expense" class="min-h-[40px] inline-flex items-center gap-1 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] cursor-pointer">${ICONS.plus} <span>הוצאה</span></button>
-              <button data-action="open-fuel-form" data-mode="fuel" class="${phone ? 'hidden' : 'hidden md:inline-flex'} items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">${ICONS.plus} <span>תדלוק</span></button>
+              <button data-action="open-fuel-form" data-mode="fuel" class="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">${ICONS.plus} <span>תדלוק</span></button>
             </div>
           </div>
 
-          <div class="${phone ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3'}">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5">
-              <div class="${phone ? 'text-[11px]' : 'text-[11px] sm:text-xs'} text-[var(--muted-foreground)]">הוצאות החודש</div>
-              <div class="${phone ? 'text-base' : 'text-base sm:text-lg'} font-bold tabular-nums mt-1">${formatCurrency(stats.curMonthTotal)}</div>
+              <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)]">הוצאות החודש</div>
+              <div class="text-base sm:text-lg font-bold tabular-nums mt-1">${formatCurrency(stats.curMonthTotal)}</div>
               <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5 truncate">דלק ${formatCurrency(stats.curMonthFuel)}</div>
             </div>
             <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5">
-              <div class="${phone ? 'text-[11px]' : 'text-[11px] sm:text-xs'} text-[var(--muted-foreground)]">צריכה ממוצעת</div>
-              <div class="${phone ? 'text-base' : 'text-base sm:text-lg'} font-bold tabular-nums mt-1">${stats.avgKmPerLiter ? `${stats.avgKmPerLiter.toFixed(1)} <span class="text-xs font-normal text-[var(--muted-foreground)]">ק"מ/ל'</span>` : '—'}</div>
+              <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)]">צריכה ממוצעת</div>
+              <div class="text-base sm:text-lg font-bold tabular-nums mt-1">${stats.avgKmPerLiter ? `${stats.avgKmPerLiter.toFixed(1)} <span class="text-xs font-normal text-[var(--muted-foreground)]">ק"מ/ל'</span>` : '—'}</div>
               <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">${stats.avgKmPerLiter ? 'מתדלוקים מלאים' : 'נדרשים 2 מלאים'}</div>
             </div>
             <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5">
-              <div class="${phone ? 'text-[11px]' : 'text-[11px] sm:text-xs'} text-[var(--muted-foreground)]">ממוצע לליטר</div>
-              <div class="${phone ? 'text-base' : 'text-base sm:text-lg'} font-bold tabular-nums mt-1">${stats.avgPricePerLiter ? `₪${stats.avgPricePerLiter.toFixed(2)}` : '—'}</div>
+              <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)]">ממוצע לליטר</div>
+              <div class="text-base sm:text-lg font-bold tabular-nums mt-1">${stats.avgPricePerLiter ? `₪${stats.avgPricePerLiter.toFixed(2)}` : '—'}</div>
             </div>
             <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5">
-              <div class="${phone ? 'text-[11px]' : 'text-[11px] sm:text-xs'} text-[var(--muted-foreground)]">עלות לק"מ</div>
-              <div class="${phone ? 'text-base' : 'text-base sm:text-lg'} font-bold tabular-nums mt-1">${stats.costPerKm ? `₪${stats.costPerKm.toFixed(2)}` : '—'}</div>
+              <div class="text-[11px] sm:text-xs text-[var(--muted-foreground)]">עלות לק"מ</div>
+              <div class="text-base sm:text-lg font-bold tabular-nums mt-1">${stats.costPerKm ? `₪${stats.costPerKm.toFixed(2)}` : '—'}</div>
             </div>
           </div>
 
@@ -2838,7 +2774,7 @@
           </section>
 
           ${ui.fuelFormOpen ? `
-            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] ${phone ? 'p-4' : 'p-4 sm:p-5'} fade-in">
+            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 fade-in">
               <form id="fuel-form" class="space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h2 class="text-sm font-bold">${editing ? 'עריכת רשומה' : (mode === 'fuel' ? 'רישום תדלוק' : 'רישום הוצאה')}</h2>
@@ -2853,21 +2789,21 @@
                   </div>
                 </div>
                 <input type="hidden" name="entryType" value="${mode}" />
-                <div class="grid grid-cols-1 ${phone ? '' : 'sm:grid-cols-2 lg:grid-cols-3'} gap-3 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                   <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">תאריך *</span><input name="date" type="date" required value="${escapeHtml(editing ? editing.date : todayISO())}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
                   <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">סכום (₪) *</span><input name="cost" type="number" inputmode="decimal" required min="0" step="0.1" value="${editing ? editing.cost : ''}" placeholder="320" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" /></label>
                   ${mode === 'fuel' ? `
                     <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">ליטרים *</span><input name="liters" type="number" inputmode="decimal" required min="0.1" step="0.01" value="${editing ? editing.liters : ''}" placeholder="45.5" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" /></label>
                     <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">קילומטראז'</span><input name="km" type="number" inputmode="numeric" min="0" value="${editing ? (editing.km || '') : (v.currentKm || '')}" placeholder="78500" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" /></label>
                     <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">תחנת דלק</span><input name="station" value="${escapeHtml(editing ? editing.station : '')}" placeholder="פז / דור אלון / סונול" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
-                    <label class="flex items-center gap-2.5 min-h-[44px] pt-2 ${phone ? '' : 'sm:pt-5'} cursor-pointer"><input name="fullTank" type="checkbox" ${(editing ? editing.fullTank : true) ? 'checked' : ''} class="w-5 h-5 accent-[var(--primary)]" /><span>מיכל מלא (לחישוב צריכה)</span></label>
+                    <label class="flex items-center gap-2.5 min-h-[44px] pt-2 sm:pt-5 cursor-pointer"><input name="fullTank" type="checkbox" ${(editing ? editing.fullTank : true) ? 'checked' : ''} class="w-5 h-5 accent-[var(--primary)]" /><span>מיכל מלא (לחישוב צריכה)</span></label>
                   ` : `
                     <label class="space-y-1 block"><span class="text-[var(--muted-foreground)]">קטגוריה</span><select name="category" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs">${EXPENSE_CATEGORIES.map(c => `<option value="${c}" ${(editing ? editing.category : 'שטיפה') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-                    <label class="space-y-1 block ${phone ? '' : 'sm:col-span-2'}"><span class="text-[var(--muted-foreground)]">פירוט / בית עסק</span><input name="station" value="${escapeHtml(editing ? editing.station : '')}" placeholder="כביש 6 / שטיפת רכב" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
+                    <label class="space-y-1 block sm:col-span-2"><span class="text-[var(--muted-foreground)]">פירוט / בית עסק</span><input name="station" value="${escapeHtml(editing ? editing.station : '')}" placeholder="כביש 6 / שטיפת רכב" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
                   `}
                 </div>
                 <label class="space-y-1 block text-xs"><span class="text-[var(--muted-foreground)]">הערות</span><input name="notes" value="${escapeHtml(editing ? editing.notes : '')}" placeholder="הערה אופציונלית..." class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
-                <div class="${phone ? 'grid grid-cols-2' : 'grid grid-cols-2 sm:flex sm:justify-end'} gap-2">
+                <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2">
                   <button type="button" data-action="close-fuel-form" class="min-h-[44px] px-4 py-2 rounded-xl border border-[var(--border)] text-xs cursor-pointer">ביטול</button>
                   <button type="submit" class="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">${editing ? 'שמירת שינויים' : 'שמירה'}</button>
                 </div>
@@ -2941,7 +2877,7 @@
       }
     }
 
-    function renderMobileFab(inPhonePreview = false) {
+    function renderMobileFab() {
       let cfg = null;
       if ((ui.activeTab === 'dashboard' || ui.activeTab === 'maintenance') && !ui.maintFormOpen) {
         cfg = { action: 'quick-add-maint', label: 'טיפול חדש' };
@@ -2951,22 +2887,16 @@
         cfg = { action: 'open-fuel-form', mode: 'fuel', label: 'תדלוק' };
       }
       if (!cfg) return '';
-      const posCls = inPhonePreview
-        ? 'absolute left-3.5 bottom-[4.75rem] z-30'
-        : 'md:hidden fixed left-4 fab-pos z-30';
       return `
-        <button data-action="${cfg.action}" ${cfg.mode ? `data-mode="${cfg.mode}"` : ''} class="${posCls} min-h-[48px] px-4 py-2.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xl flex items-center gap-2 text-xs font-bold cursor-pointer active:scale-95 transition">
+        <button data-action="${cfg.action}" ${cfg.mode ? `data-mode="${cfg.mode}"` : ''} class="md:hidden fixed left-4 fab-pos z-30 min-h-[48px] px-4 py-2.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xl flex items-center gap-2 text-xs font-bold cursor-pointer active:scale-95 transition">
           ${ICONS.plus} <span>${cfg.label}</span>
         </button>
       `;
     }
 
-    function renderMobileTopBar(v, isSettingsActive, inPhonePreview = false) {
-      const cls = inPhonePreview
-        ? 'shrink-0 z-30 border-b border-[var(--border)] px-2.5 py-2 flex items-center justify-between gap-2'
-        : 'md:hidden sticky top-0 z-30 border-b border-[var(--border)] px-2.5 py-2 flex items-center justify-between gap-2';
+    function renderMobileTopBar(v, isSettingsActive) {
       return `
-        <header class="${cls}" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 7%, var(--card));">
+        <header class="md:hidden sticky top-0 z-30 border-b border-[var(--border)] px-2.5 py-2 flex items-center justify-between gap-2" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 7%, var(--card));">
           <button data-action="goto-tab" data-tab="dashboard" class="shrink-0 cursor-pointer active:scale-[0.98] transition" aria-label="Carlendar">
             ${renderBrandLogo('sm')}
           </button>
@@ -2989,12 +2919,9 @@
       `;
     }
 
-    function renderMobileBottomNav(mobileBottomItems, inPhonePreview = false) {
-      const cls = inPhonePreview
-        ? 'shrink-0 z-30 bg-[var(--card)]/95 backdrop-blur-md border-t border-[var(--border)] px-1.5 py-1.5 flex items-center justify-around gap-1'
-        : 'md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--card)]/95 backdrop-blur-md border-t border-[var(--border)] px-1.5 pt-1.5 pb-safe flex items-center justify-around gap-1';
+    function renderMobileBottomNav(mobileBottomItems) {
       return `
-        <nav class="${cls}" aria-label="ניווט תחתון">
+        <nav class="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--card)]/95 backdrop-blur-md border-t border-[var(--border)] px-1.5 pt-1.5 pb-safe flex items-center justify-around gap-1" aria-label="ניווט תחתון">
           ${mobileBottomItems.map(item => {
             const active = ui.activeTab === item.id;
             return `
@@ -3010,23 +2937,11 @@
 
     function render() {
       applyTheme();
-      const wide = isWideViewport();
-      const phone = isPhonePreview();
       const desktopNavItems = getNavItems(true);
       const mobileBottomItems = getNavItems(false); // Max 5 tabs in Mobile Bottom Bar! Settings lives in Top Bar!
       const v = getActiveVehicle();
       const isSettingsActive = ui.activeTab === 'settings';
-
-      const rootEl = document.documentElement;
-      if (rootEl && rootEl.classList) {
-        if (phone) rootEl.classList.add('phone-preview-active');
-        else rootEl.classList.remove('phone-preview-active');
-      }
-
-      const modeBarEl = document.getElementById('desktop-mode-bar');
-      const frameEl = document.getElementById('viewport-frame');
       const appEl = document.getElementById('app');
-      const toastEl = document.getElementById('toast-root');
 
       const offlineBanner = !ui.isOnline ? `
         <div class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-4 py-2 flex items-center justify-center gap-2 text-xs font-medium text-[var(--muted-foreground)]">
@@ -3035,104 +2950,51 @@
         </div>
       ` : '';
 
-      if (phone) {
-        if (modeBarEl) {
-          modeBarEl.className = 'sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur-md px-4 py-2 flex items-center justify-between gap-3';
-          modeBarEl.innerHTML = `
-            <div class="flex items-center gap-2">
-              ${renderBrandLogo('sm')}
-            </div>
-            <div>${renderViewModeToggle(false)}</div>
-            <div class="hidden lg:flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-              <span class="w-2 h-2 rounded-full" style="background: var(--success);"></span>
-              <span>תצוגת טלפון (390px)</span>
-            </div>
-          `;
-        }
-        if (frameEl) {
-          frameEl.className = 'w-[390px] max-w-[calc(100vw-2rem)] h-[min(812px,calc(100vh-4.75rem))] mx-auto my-3 rounded-[34px] border-[6px] border-slate-900/90 phone-bezel overflow-hidden relative flex flex-col bg-[var(--background)]';
-        }
-        if (appEl) {
-          appEl.className = 'flex-1 min-h-0 flex flex-col overflow-hidden relative';
-        }
-        if (toastEl) {
-          toastEl.className = 'absolute bottom-[4.75rem] left-3 right-3 z-50 flex flex-col items-center gap-2 pointer-events-none';
-        }
-
-        appEl.innerHTML = `
-          <div class="h-5 shrink-0 flex items-center justify-center" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 7%, var(--card));">
-            <span class="w-20 h-1 rounded-full bg-[var(--border)]"></span>
-          </div>
-          ${renderMobileTopBar(v, isSettingsActive, true)}
-          ${offlineBanner}
-          <main id="main-scroll" class="flex-1 min-h-0 overflow-y-auto px-3.5 py-4 pb-24 w-full">
-            ${renderScreen()}
-          </main>
-          ${renderMobileFab(true)}
-          ${renderMobileBottomNav(mobileBottomItems, true)}
-        `;
-      } else {
-        if (modeBarEl) {
-          modeBarEl.className = 'hidden';
-          modeBarEl.innerHTML = '';
-        }
-        if (frameEl) {
-          frameEl.className = 'min-h-screen w-full';
-        }
-        if (appEl) {
-          appEl.className = 'min-h-screen flex flex-col md:flex-row';
-        }
-        if (toastEl) {
-          toastEl.className = 'fixed toast-pos left-4 right-4 md:right-auto md:left-6 z-50 flex flex-col items-center md:items-start gap-2 pointer-events-none';
-        }
-
-        appEl.innerHTML = `
-          <!-- Desktop Sidebar (Secondary Layout) -->
-          <aside class="hidden md:flex md:flex-col md:justify-between md:w-64 md:shrink-0 border-l border-[var(--border)] p-4 md:sticky md:top-0 md:h-screen transition-colors" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 8%, var(--sidebar));">
-            <div class="space-y-4">
-              <div class="space-y-3">
-                <div class="flex items-center justify-between px-0.5">
-                  <button data-action="goto-tab" data-tab="dashboard" class="cursor-pointer">${renderBrandLogo('md')}</button>
-                </div>
-                ${wide ? renderViewModeToggle(true) : ''}
-                ${renderDesktopVehicleSwitcher()}
+      appEl.innerHTML = `
+        <!-- Desktop Sidebar (Auto-shown on >= 768px) -->
+        <aside class="hidden md:flex md:flex-col md:justify-between md:w-64 md:shrink-0 border-l border-[var(--border)] p-4 md:sticky md:top-0 md:h-screen transition-colors" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 8%, var(--sidebar));">
+          <div class="space-y-4">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between px-0.5">
+                <button data-action="goto-tab" data-tab="dashboard" class="cursor-pointer">${renderBrandLogo('md')}</button>
               </div>
-              <nav class="flex flex-col gap-1" aria-label="תפריט ראשי">
-                ${desktopNavItems.map(item => {
-                  const active = ui.activeTab === item.id;
-                  return `
-                    <button data-action="goto-tab" data-tab="${item.id}" class="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]'}">
-                      <span class="flex items-center gap-2.5">${item.icon}<span>${item.label}</span></span>
-                      ${item.isAddon ? `<span class="text-[11px] px-1.5 py-0.5 rounded-md font-medium" style="${active ? 'background: color-mix(in srgb, var(--primary-foreground) 18%, transparent); color: var(--primary-foreground);' : 'background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 16%, transparent); color: var(--accent-secondary, var(--secondary-foreground));'}">תוסף</span>` : ''}
-                    </button>
-                  `;
-                }).join('')}
-              </nav>
+              ${renderDesktopVehicleSwitcher()}
             </div>
-            <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3 text-xs space-y-1">
-              <div class="font-semibold">נשמר אוטומטית במכשיר</div>
-              <div class="text-[var(--muted-foreground)] leading-relaxed">הנתונים והתמונות נשארים פרטיים אצלך בדפדפן.</div>
-            </div>
-          </aside>
+            <nav class="flex flex-col gap-1" aria-label="תפריט ראשי">
+              ${desktopNavItems.map(item => {
+                const active = ui.activeTab === item.id;
+                return `
+                  <button data-action="goto-tab" data-tab="${item.id}" class="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]'}">
+                    <span class="flex items-center gap-2.5">${item.icon}<span>${item.label}</span></span>
+                    ${item.isAddon ? `<span class="text-[11px] px-1.5 py-0.5 rounded-md font-medium" style="${active ? 'background: color-mix(in srgb, var(--primary-foreground) 18%, transparent); color: var(--primary-foreground);' : 'background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 16%, transparent); color: var(--accent-secondary, var(--secondary-foreground));'}">תוסף</span>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </nav>
+          </div>
+          <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3 text-xs space-y-1">
+            <div class="font-semibold">נשמר אוטומטית במכשיר</div>
+            <div class="text-[var(--muted-foreground)] leading-relaxed">הנתונים והתמונות נשארים פרטיים אצלך בדפדפן.</div>
+          </div>
+        </aside>
 
-          <!-- Real-Mobile Top Bar (hidden on Desktop) -->
-          ${renderMobileTopBar(v, isSettingsActive, false)}
+        <!-- Mobile Top Bar (Auto-shown on < 768px) -->
+        ${renderMobileTopBar(v, isSettingsActive)}
 
-          <!-- Offline Field Indicator -->
-          ${offlineBanner}
+        <!-- Offline Field Indicator -->
+        ${offlineBanner}
 
-          <!-- Main Content -->
-          <main class="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-32 md:pb-8 max-w-5xl w-full mx-auto">
-            ${renderScreen()}
-          </main>
+        <!-- Main Content -->
+        <main class="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-32 md:pb-8 max-w-5xl w-full mx-auto">
+          ${renderScreen()}
+        </main>
 
-          <!-- Thumb-Zone Mobile Floating Action Button (FAB) -->
-          ${renderMobileFab(false)}
+        <!-- Thumb-Zone Mobile Floating Action Button (Auto-shown on < 768px) -->
+        ${renderMobileFab()}
 
-          <!-- Real-Mobile Bottom Navigation -->
-          ${renderMobileBottomNav(mobileBottomItems, false)}
-        `;
-      }
+        <!-- Mobile Bottom Navigation (Auto-shown on < 768px) -->
+        ${renderMobileBottomNav(mobileBottomItems)}
+      `;
 
       bindDynamicListeners();
     }
@@ -3366,18 +3228,6 @@
       const v = getActiveVehicle();
 
       switch (action) {
-        case 'set-view-mode': {
-          const mode = btn.getAttribute('data-mode') === 'desktop' ? 'desktop' : 'phone';
-          if (appState.preferences.viewMode !== mode) {
-            appState.preferences.viewMode = mode;
-            closeModal();
-            ui.vehicleMenuOpen = false;
-            saveState();
-            render();
-            showToast(mode === 'phone' ? 'תצוגת טלפון (390px)' : 'תצוגת מחשב רחבה', 'info');
-          }
-          break;
-        }
         case 'goto-tab':
           ui.activeTab = btn.getAttribute('data-tab'); ui.vehicleMenuOpen = false;
           render(); scrollToTop();
@@ -3606,8 +3456,6 @@
     }
 
     document.getElementById('app').addEventListener('click', handleGlobalClick);
-    const modeBarRoot = document.getElementById('desktop-mode-bar');
-    if (modeBarRoot) modeBarRoot.addEventListener('click', handleGlobalClick);
 
     document.getElementById('app').addEventListener('change', (e) => {
       const target = e.target.closest('[data-action="toggle-gear-item"]'); if (!target) return;
@@ -3615,16 +3463,11 @@
       if (item) { item.done = target.checked; saveState(); render(); }
     });
 
-    let lastWideState = isWideViewport();
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('themechange', () => { applyTheme(); if (ui.activeTab === 'settings') render(); });
       window.addEventListener('online', () => { ui.isOnline = true; showToast('החיבור לאינטרנט חזר', 'success'); render(); });
       window.addEventListener('offline', () => { ui.isOnline = false; render(); });
       window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstallPrompt = e; if (ui.activeTab === 'settings') render(); });
-      window.addEventListener('resize', () => {
-        const nowWide = isWideViewport();
-        if (nowWide !== lastWideState) { lastWideState = nowWide; render(); }
-      });
     }
     try {
       const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
