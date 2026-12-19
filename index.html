@@ -707,7 +707,51 @@
         });
       }
 
-      return { save, get, remove, getAllMap, clearAll, compressImageFile, cache: memCache };
+      function isPdfDataUrl(dataUrl) {
+        return typeof dataUrl === 'string' && dataUrl.startsWith('data:application/pdf');
+      }
+
+      function dataUrlToBlob(dataUrl) {
+        try {
+          const parts = String(dataUrl || '').split(',');
+          if (parts.length < 2) return null;
+          const mimeMatch = parts[0].match(/data:([^;]+);/);
+          const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+          const bin = atob(parts[1]);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return new Blob([arr], { type: mime });
+        } catch {
+          return null;
+        }
+      }
+
+      function readPdfFile(file, maxBytes = 15 * 1024 * 1024) {
+        return new Promise((resolve, reject) => {
+          const name = String(file?.name || '').toLowerCase();
+          const type = String(file?.type || '').toLowerCase();
+          if (type !== 'application/pdf' && !name.endsWith('.pdf')) {
+            return reject(new Error('יש לבחור קובץ מסוג PDF'));
+          }
+          if (file.size && file.size > maxBytes) {
+            return reject(new Error('קובץ ה-PDF גדול מדי (מומלץ עד 15MB)'));
+          }
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('שגיאה בקריאת קובץ ה-PDF'));
+          reader.onload = (ev) => {
+            let result = String(ev.target.result || '');
+            if (!result.startsWith('data:application/pdf')) {
+              const b64Idx = result.indexOf(';base64,');
+              if (b64Idx >= 0) result = 'data:application/pdf' + result.slice(b64Idx);
+              else return reject(new Error('קובץ ה-PDF אינו תקין'));
+            }
+            resolve(result);
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      return { save, get, remove, getAllMap, clearAll, compressImageFile, readPdfFile, isPdfDataUrl, dataUrlToBlob, cache: memCache };
     })();
 
     // =========================================================================
@@ -932,11 +976,13 @@
       dirtyForms: new Set(),
       activeFormSavers: {},
       modalGuardFn: null,
+      onModalClose: null,
       editingQuickKm: false,
       editingGarage: false,
       editingEmergency: false,
       maintFormOpen: false,
       maintEditingId: null,
+      maintFormDraft: null,
       maintDraftPhotoDataUrl: null,
       maintDraftPhotoRemoved: false,
       maintFilterType: 'הכל',
@@ -998,6 +1044,21 @@
       applyTheme();
     }
 
+    function captureMaintFormDraft() {
+      const form = document.getElementById('maint-form');
+      if (!form) return;
+      const fd = new FormData(form);
+      ui.maintFormDraft = {
+        date: String(fd.get('date') || ''),
+        type: String(fd.get('type') || 'טיפול'),
+        km: String(fd.get('km') || ''),
+        cost: String(fd.get('cost') || ''),
+        garage: String(fd.get('garage') || ''),
+        warrantyUntil: String(fd.get('warrantyUntil') || ''),
+        notes: String(fd.get('notes') || '')
+      };
+    }
+
     function clearInlineEdits(keys = null) {
       const targetKeys = keys ? (Array.isArray(keys) ? keys : [keys]) : ['quickKm', 'garage', 'emergency', 'maint', 'trip', 'gearEdit', 'fuel'];
       for (const k of targetKeys) {
@@ -1006,7 +1067,7 @@
         if (k === 'quickKm') ui.editingQuickKm = false;
         if (k === 'garage') ui.editingGarage = false;
         if (k === 'emergency') ui.editingEmergency = false;
-        if (k === 'maint') { ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false; }
+        if (k === 'maint') { ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false; }
         if (k === 'trip') { ui.tripFormOpen = false; ui.tripEditingId = null; ui.tripDraftPhotos = []; ui.tripRemovedPhotoIds = []; }
         if (k === 'gearEdit') ui.gearEditingItemId = null;
         if (k === 'fuel') { ui.fuelFormOpen = false; ui.fuelEditingId = null; }
@@ -1049,6 +1110,10 @@
 
     function closeModal() {
       ui.modalGuardFn = null;
+      if (typeof ui.onModalClose === 'function') {
+        try { ui.onModalClose(); } catch {}
+        ui.onModalClose = null;
+      }
       const root = document.getElementById('modal-root');
       if (root) root.innerHTML = '';
     }
@@ -1270,48 +1335,179 @@
       document.getElementById('gas-sheet-edit').addEventListener('click', () => { closeModal(); showVehicleEditorModal(v.id, 'specs'); });
     }
 
-    async function showGalleryLightbox(photoIds, startIndex = 0, caption = 'תמונה') {
-      const resolved = [];
-      for (const pid of photoIds) {
-        const url = await PhotoDB.get(pid);
-        if (url) resolved.push({ id: pid, url });
+    /**
+     * Reusable Media Source Picker Sheet:
+     * - "תמונה" opens Camera + Gallery native pickers
+     * - When includePdf=true (e.g. Replace saved document), also offers PDF from device / connected drives
+     */
+    function showMediaSourceSheet({ title = 'העלאת תמונה', subtitle = 'בחירת צילום במצלמה או העלאה מהגלריה', includePdf = false, onImageFile, onPdfFile }) {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="${modalBackdropClass()}" id="media-source-backdrop">
+          <div class="${modalSheetClass('sm:max-w-md')} pb-safe" role="dialog" aria-modal="true">
+            ${sheetHandle()}
+            <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2 shrink-0">
+              <div class="min-w-0">
+                <h3 class="text-base font-bold truncate">${escapeHtml(title)}</h3>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">${escapeHtml(subtitle)}</p>
+              </div>
+              <button type="button" id="media-source-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer shrink-0" aria-label="סגירה">${ICONS.close}</button>
+            </div>
+            <div class="p-4 space-y-2.5">
+              <label class="w-full min-h-[54px] px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] flex items-center gap-3 cursor-pointer hover:opacity-85 transition">
+                <span class="w-10 h-10 rounded-xl bg-[var(--primary)]/12 text-[var(--primary)] flex items-center justify-center shrink-0">${ICONS.camera}</span>
+                <div class="min-w-0 flex-1 text-right">
+                  <div class="text-sm font-bold">צילום במצלמה</div>
+                  <div class="text-xs text-[var(--muted-foreground)]">פתיחת המצלמה לצילום ישיר</div>
+                </div>
+                <input id="media-pick-cam" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+
+              <label class="w-full min-h-[54px] px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] flex items-center gap-3 cursor-pointer hover:opacity-85 transition">
+                <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 14%, transparent); color: var(--accent-secondary, var(--primary));">${ICONS.image}</span>
+                <div class="min-w-0 flex-1 text-right">
+                  <div class="text-sm font-bold">העלאה מהגלריה</div>
+                  <div class="text-xs text-[var(--muted-foreground)]">בחירת תמונה קיימת מהמכשיר</div>
+                </div>
+                <input id="media-pick-gallery" type="file" accept="image/*" class="hidden" />
+              </label>
+
+              ${includePdf ? `
+                <label class="w-full min-h-[54px] px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] flex items-center gap-3 cursor-pointer hover:opacity-85 transition">
+                  <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error);">${ICONS.fileText}</span>
+                  <div class="min-w-0 flex-1 text-right">
+                    <div class="text-sm font-bold">קובץ PDF</div>
+                    <div class="text-xs text-[var(--muted-foreground)]">בחירה מהמכשיר או מדרייבים מחוברים (Google Drive, iCloud וכו')</div>
+                  </div>
+                  <input id="media-pick-pdf" type="file" accept="application/pdf,.pdf" class="hidden" />
+                </label>
+              ` : ''}
+
+              <button type="button" id="media-source-cancel" class="w-full min-h-[46px] mt-1 rounded-xl border border-[var(--border)] text-sm font-semibold cursor-pointer hover:opacity-85">ביטול</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('media-source-backdrop').addEventListener('click', (e) => { if (e.target.id === 'media-source-backdrop') closeModal(); });
+      document.getElementById('media-source-close').addEventListener('click', closeModal);
+      document.getElementById('media-source-cancel').addEventListener('click', closeModal);
+
+      const handleImg = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        closeModal();
+        if (typeof onImageFile === 'function') await onImageFile(file);
+      };
+      const camIn = document.getElementById('media-pick-cam');
+      const galIn = document.getElementById('media-pick-gallery');
+      if (camIn) camIn.addEventListener('change', handleImg);
+      if (galIn) galIn.addEventListener('change', handleImg);
+
+      const pdfIn = document.getElementById('media-pick-pdf');
+      if (pdfIn) {
+        pdfIn.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          closeModal();
+          if (typeof onPdfFile === 'function') await onPdfFile(file);
+        });
       }
-      if (resolved.length === 0) { showToast('התמונה לא נמצאה במכשיר', 'warning'); return; }
+    }
+
+    function openResolvedLightbox(resolved, startIndex = 0, caption = 'מסמך') {
+      if (!resolved || resolved.length === 0) { showToast('הקובץ לא נמצא במכשיר', 'warning'); return; }
       let idx = Math.max(0, Math.min(startIndex, resolved.length - 1));
+      const createdBlobUrls = [];
+
+      const cleanupBlobUrls = () => {
+        while (createdBlobUrls.length > 0) {
+          try { URL.revokeObjectURL(createdBlobUrls.pop()); } catch {}
+        }
+      };
 
       function drawLightbox() {
+        cleanupBlobUrls();
+        ui.onModalClose = cleanupBlobUrls;
         const cur = resolved[idx];
+        const isPdf = PhotoDB.isPdfDataUrl(cur.url);
+        let hrefUrl = cur.url;
+        let pdfBlob = null;
+        if (isPdf) {
+          pdfBlob = PhotoDB.dataUrlToBlob(cur.url);
+          if (pdfBlob) {
+            hrefUrl = URL.createObjectURL(pdfBlob);
+            createdBlobUrls.push(hrefUrl);
+          }
+        }
+        const safeBase = String(cur.id || 'file').replace(/[^a-zA-Z0-9_-]/g, '');
+        const downloadName = isPdf ? `carlendar_${safeBase}.pdf` : `carlendar_${safeBase}.jpg`;
+
         const root = document.getElementById('modal-root');
         root.innerHTML = `
           <div class="${modalBackdropClass(true)}" id="lightbox-backdrop">
-            <div class="w-full max-w-2xl rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-hidden shadow-2xl fade-in">
+            <div class="w-full max-w-3xl rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-hidden shadow-2xl fade-in">
               <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--border)] gap-2">
-                <div class="text-sm font-bold truncate">${escapeHtml(caption)}${resolved.length > 1 ? ` (${idx + 1}/${resolved.length})` : ''}</div>
+                <div class="flex items-center gap-2 min-w-0">
+                  ${isPdf ? `<span class="text-xs font-extrabold px-2 py-0.5 rounded-md shrink-0" style="background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error);">PDF</span>` : ''}
+                  <div class="text-sm font-bold truncate">${escapeHtml(caption)}${resolved.length > 1 ? ` (${idx + 1}/${resolved.length})` : ''}</div>
+                </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <a href="${cur.url}" download="photo_${escapeHtml(cur.id)}.jpg" class="inline-flex items-center justify-center gap-1.5 min-h-[40px] text-xs px-3 py-1.5 rounded-xl border border-[var(--border)] hover:opacity-80">
+                  ${isPdf ? `
+                    <button type="button" id="lightbox-share-pdf" class="inline-flex items-center justify-center gap-1.5 min-h-[40px] text-xs font-semibold px-3 py-1.5 rounded-xl border border-[var(--border)] hover:opacity-80 cursor-pointer">
+                      ${ICONS.share} <span>שיתוף</span>
+                    </button>
+                  ` : ''}
+                  <a href="${hrefUrl}" download="${escapeHtml(downloadName)}" class="inline-flex items-center justify-center gap-1.5 min-h-[40px] text-xs font-semibold px-3 py-1.5 rounded-xl border border-[var(--border)] hover:opacity-80">
                     ${ICONS.download} <span>הורדה</span>
                   </a>
                   <button id="lightbox-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer" aria-label="סגירה">${ICONS.close}</button>
                 </div>
               </div>
-              <div class="relative p-2 sm:p-3 bg-black/30 flex items-center justify-center min-h-[240px] max-h-[70vh] overflow-auto">
+              <div class="relative p-3 sm:p-4 bg-black/25 flex flex-col items-center justify-center min-h-[260px] max-h-[75vh] overflow-auto gap-3">
                 ${resolved.length > 1 ? `
-                  <button id="lb-prev" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[var(--card)]/90 border border-[var(--border)] flex items-center justify-center shadow cursor-pointer hover:opacity-90" aria-label="הקודם">${ICONS.chevronRight}</button>
-                  <button id="lb-next" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[var(--card)]/90 border border-[var(--border)] flex items-center justify-center shadow cursor-pointer hover:opacity-90" aria-label="הבא">${ICONS.chevronLeft}</button>
+                  <button id="lb-prev" class="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[var(--card)]/90 border border-[var(--border)] flex items-center justify-center shadow cursor-pointer hover:opacity-90" aria-label="הקודם">${ICONS.chevronRight}</button>
+                  <button id="lb-next" class="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-[var(--card)]/90 border border-[var(--border)] flex items-center justify-center shadow cursor-pointer hover:opacity-90" aria-label="הבא">${ICONS.chevronLeft}</button>
                 ` : ''}
-                <img src="${cur.url}" alt="${escapeHtml(caption)}" class="max-w-full max-h-[64vh] rounded-lg object-contain" />
+                ${isPdf ? `
+                  <div class="w-full flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--card)] border border-[var(--border)] px-3.5 py-2.5">
+                    <span class="text-xs sm:text-sm text-[var(--muted-foreground)]">במובייל מומלץ לפתוח במסך מלא לקריאה וזום נוח</span>
+                    <a href="${hrefUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs sm:text-sm font-bold hover:opacity-90">
+                      ${ICONS.externalLink} <span>פתיחה במסך מלא</span>
+                    </a>
+                  </div>
+                  <iframe src="${hrefUrl}" title="${escapeHtml(caption)}" class="w-full h-[56vh] rounded-xl bg-white border border-[var(--border)]"></iframe>
+                ` : `
+                  <img src="${cur.url}" alt="${escapeHtml(caption)}" class="max-w-full max-h-[66vh] rounded-lg object-contain" />
+                `}
               </div>
             </div>
           </div>
         `;
         document.getElementById('lightbox-backdrop').addEventListener('click', (e) => { if (e.target.id === 'lightbox-backdrop') closeModal(); });
         document.getElementById('lightbox-close').addEventListener('click', closeModal);
+        const sharePdfBtn = document.getElementById('lightbox-share-pdf');
+        if (sharePdfBtn && pdfBlob) {
+          sharePdfBtn.addEventListener('click', async () => {
+            const fileObj = typeof File !== 'undefined' ? new File([pdfBlob], downloadName, { type: 'application/pdf' }) : pdfBlob;
+            await shareContent({ title: caption, text: caption, file: fileObj, fallbackDownloadName: downloadName });
+          });
+        }
         const prevBtn = document.getElementById('lb-prev');
         const nextBtn = document.getElementById('lb-next');
         if (prevBtn) prevBtn.addEventListener('click', () => { idx = (idx - 1 + resolved.length) % resolved.length; drawLightbox(); });
         if (nextBtn) nextBtn.addEventListener('click', () => { idx = (idx + 1) % resolved.length; drawLightbox(); });
       }
       drawLightbox();
+    }
+
+    async function showGalleryLightbox(photoIds, startIndex = 0, caption = 'מסמך') {
+      const resolved = [];
+      for (const pid of photoIds) {
+        const url = await PhotoDB.get(pid);
+        if (url) resolved.push({ id: pid, url });
+      }
+      openResolvedLightbox(resolved, startIndex, caption);
     }
 
     function buildMaintenanceDossierHtml(v) {
@@ -1911,10 +2107,10 @@
     // =========================================================================
     function getNavItems(includeSettings = true) {
       const items = [
-        { id: 'dashboard', shortLabel: 'סקירה', label: 'דשבורד וסקירה', icon: ICONS.dashboard },
+        { id: 'dashboard', shortLabel: 'סקירה', label: 'סקירה כללית', icon: ICONS.dashboard },
         { id: 'maintenance', shortLabel: 'טיפולים', label: 'יומן תחזוקה', icon: ICONS.maintenance }
       ];
-      if (appState.modules.trips) items.push({ id: 'trips', shortLabel: 'טיולים', label: 'יומן טיולים', icon: ICONS.trips, isAddon: true });
+      if (appState.modules.trips) items.push({ id: 'trips', shortLabel: 'טיולים', label: 'טיולים ומסלולים', icon: ICONS.trips, isAddon: true });
       if (appState.modules.gear) items.push({ id: 'gear', shortLabel: 'ציוד', label: 'ציוד וצ\'קליסטים', icon: ICONS.gear, isAddon: true });
       if (appState.modules.fuel) items.push({ id: 'fuel', shortLabel: 'דלק', label: 'דלק והוצאות', icon: ICONS.fuel, isAddon: true });
       if (includeSettings) items.push({ id: 'settings', shortLabel: 'הגדרות', label: 'הגדרות', icon: ICONS.settings });
@@ -1992,7 +2188,10 @@
                     <button data-action="select-vehicle" data-id="${item.id}" class="flex-1 flex items-center gap-2.5 px-2 py-2 text-sm text-right cursor-pointer min-w-0">
                       ${renderVehicleAvatar(item, 'sm')}
                       <div class="min-w-0 flex-1">
-                        <div class="truncate ${isActive ? 'text-[var(--primary)] font-bold' : 'font-medium'}">${escapeHtml(item.nickname)}</div>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="truncate ${isActive ? 'text-[var(--primary)] font-bold' : 'font-medium'}">${escapeHtml(item.nickname)}</span>
+                          ${isActive ? `<span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold shrink-0">פעיל</span>` : ''}
+                        </div>
                         ${item.plate ? `<div dir="ltr" class="text-xs text-[var(--muted-foreground)] tabular-nums text-right truncate">${escapeHtml(formatIsraeliPlate(item.plate))}</div>` : ''}
                       </div>
                     </button>
@@ -2178,7 +2377,7 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h2 class="text-base sm:text-lg font-bold">ארנק מסמכים (אופליין)</h2>
-                <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">רישיון רכב, ביטוח וטסט — שליפה מיידית בלי קליטה</p>
+                <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">רישיון רכב, ביטוח וטסט — שליפה מיידית בלי קליטה (תמונה או PDF)</p>
               </div>
               <span class="text-sm font-bold tabular-nums text-[var(--muted-foreground)]">${docsSavedCount}/4</span>
             </div>
@@ -2186,29 +2385,34 @@
               ${DOCUMENT_SLOTS.map(slot => {
                 const pid = v.documents?.[slot.key] || null;
                 const thumb = pid ? PhotoDB.cache.get(pid) : null;
+                const isPdf = thumb ? PhotoDB.isPdfDataUrl(thumb) : false;
                 return `
-                  <div class="w-40 sm:w-auto shrink-0 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 flex flex-col justify-between gap-2">
+                  <div class="w-44 sm:w-auto shrink-0 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 flex flex-col justify-between gap-2">
                     <div class="flex items-center justify-between gap-1">
                       <span class="text-sm font-bold truncate">${slot.short}</span>
                       ${pid ? `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--success);"></span>` : ''}
                     </div>
                     ${pid ? `
                       <button data-action="view-gallery" data-photos="${pid}" data-index="0" data-caption="${escapeHtml(slot.label + ' — ' + v.nickname)}" class="w-full h-20 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--card)] flex items-center justify-center cursor-pointer">
-                        ${thumb ? `<img src="${thumb}" alt="${escapeHtml(slot.label)}" class="w-full h-full object-cover" />` : `<span class="text-[var(--primary)]">${ICONS.fileText}</span>`}
+                        ${isPdf ? `
+                          <div class="flex flex-col items-center justify-center gap-1" style="color: var(--error);">
+                            ${ICONS.fileText}
+                            <span class="text-xs font-extrabold px-2 py-0.5 rounded-md" style="background: color-mix(in srgb, var(--error) 14%, transparent);">PDF</span>
+                          </div>
+                        ` : (thumb ? `<img src="${thumb}" alt="${escapeHtml(slot.label)}" class="w-full h-full object-cover" />` : `<span class="text-[var(--primary)]">${ICONS.fileText}</span>`)}
                       </button>
                       <div class="flex items-center justify-between text-xs pt-0.5">
-                        <label class="text-[var(--link)] font-semibold cursor-pointer py-1">החלפה<input type="file" accept="image/*" data-doc-upload="${slot.key}" class="hidden" /></label>
+                        <button type="button" data-action="replace-doc" data-doc-key="${slot.key}" class="text-[var(--link)] font-semibold cursor-pointer py-1">החלפה</button>
                         <button type="button" data-action="delete-doc" data-doc-key="${slot.key}" class="font-medium cursor-pointer py-1" style="color: var(--error);">הסרה</button>
                       </div>
                     ` : `
                       <div class="grid grid-cols-2 gap-1.5 pt-1">
-                        <label class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
-                          ${ICONS.camera} <span>צילום</span>
-                          <input type="file" accept="image/*" capture="environment" data-doc-upload="${slot.key}" class="hidden" />
-                        </label>
-                        <label class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
-                          ${ICONS.image} <span>גלריה</span>
-                          <input type="file" accept="image/*" data-doc-upload="${slot.key}" class="hidden" />
+                        <button type="button" data-action="pick-doc-image" data-doc-key="${slot.key}" class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+                          ${ICONS.image} <span>תמונה</span>
+                        </button>
+                        <label class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+                          <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
+                          <input type="file" accept="application/pdf,.pdf" data-doc-pdf-upload="${slot.key}" class="hidden" />
                         </label>
                       </div>
                     `}
@@ -2234,6 +2438,8 @@
       const filteredTotalCost = filtered.reduce((s, r) => s + (Number(r.cost) || 0), 0);
       const allTotalCost = v.maintenance.reduce((s, r) => s + (Number(r.cost) || 0), 0);
       const hasDraftPhoto = Boolean(ui.maintDraftPhotoDataUrl);
+      const isDraftPdf = hasDraftPhoto && PhotoDB.isPdfDataUrl(ui.maintDraftPhotoDataUrl);
+      const draftF = ui.maintFormDraft;
       const photoRequired = appState.preferences.requireMaintenancePhoto;
 
       return `
@@ -2248,7 +2454,7 @@
                 ${ICONS.share} <span>תיק למכירה</span>
               </button>
               <button data-action="toggle-maint-form" class="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
-                ${ui.maintFormOpen ? ICONS.close : ICONS.plus} <span>${ui.maintFormOpen ? 'סגירת טופס' : 'הוספת טיפול'}</span>
+                ${ui.maintFormOpen ? ICONS.close : ICONS.plus} <span>${ui.maintFormOpen ? 'סגירת טופס' : 'טיפול חדש'}</span>
               </button>
             </div>
           </div>
@@ -2343,67 +2549,85 @@
                   <button type="button" data-action="close-maint-form" class="min-h-[36px] px-2 text-xs text-[var(--muted-foreground)] cursor-pointer">ביטול</button>
                 </div>
 
-                <!-- Receipt Photo: Direct Camera + Gallery Buttons! -->
+                <!-- Receipt Attachment: Image (Camera / Gallery) or PDF (Device / Drives) -->
                 <div class="rounded-xl border border-dashed p-3.5 space-y-2.5 bg-[var(--background)]" style="border-color: ${photoRequired && !hasDraftPhoto ? 'var(--primary)' : 'var(--border)'};">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 text-xs">
-                      <span class="text-[var(--primary)]">${ICONS.camera}</span>
-                      <span class="font-semibold">תמונת קבלה ${photoRequired ? '<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/12 text-[var(--primary)] mr-1">חובה</span>' : '(אופציונלי)'}</span>
+                      <span class="text-[var(--primary)]">${ICONS.fileText}</span>
+                      <span class="font-semibold">קבלה (תמונה או PDF) ${photoRequired ? '<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/12 text-[var(--primary)] mr-1">חובה</span>' : '(אופציונלי)'}</span>
                     </div>
                     <div class="flex items-center gap-1.5">
+                      <button type="button" data-action="pick-maint-image" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                        ${ICONS.image} <span>תמונה</span>
+                      </button>
                       <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
-                        ${ICONS.camera} <span>צילום</span>
-                        <input id="maint-photo-cam" type="file" accept="image/*" capture="environment" class="hidden" />
-                      </label>
-                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-medium cursor-pointer hover:opacity-85">
-                        ${ICONS.image} <span>גלריה</span>
-                        <input id="maint-photo-input" type="file" accept="image/*" class="hidden" />
+                        <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
+                        <input id="maint-pdf-input" type="file" accept="application/pdf,.pdf" class="hidden" />
                       </label>
                     </div>
                   </div>
                   ${hasDraftPhoto ? `
                     <div class="flex items-center gap-3 pt-1">
-                      <img src="${ui.maintDraftPhotoDataUrl}" alt="תצוגה מקדימה" class="w-16 h-16 rounded-lg object-cover border border-[var(--border)]" />
-                      <div class="text-xs space-y-1">
-                        <div class="font-medium" style="color: var(--success);">התמונה מוכנה לשמירה</div>
-                        <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרת תמונה</button>
-                      </div>
+                      ${isDraftPdf ? `
+                        <button type="button" data-action="preview-draft-photo" class="w-16 h-16 rounded-lg border border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 cursor-pointer hover:opacity-85 shrink-0" style="color: var(--error);">
+                          ${ICONS.fileText}
+                          <span class="text-xs font-extrabold leading-none">PDF</span>
+                        </button>
+                        <div class="text-xs space-y-1">
+                          <div class="font-semibold" style="color: var(--success);">קובץ PDF מוכן לשמירה</div>
+                          <div class="flex items-center gap-3">
+                            <button type="button" data-action="preview-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">צפייה</button>
+                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרת קובץ</button>
+                          </div>
+                        </div>
+                      ` : `
+                        <button type="button" data-action="preview-draft-photo" class="shrink-0 cursor-pointer hover:opacity-85">
+                          <img src="${ui.maintDraftPhotoDataUrl}" alt="תצוגה מקדימה" class="w-16 h-16 rounded-lg object-cover border border-[var(--border)]" />
+                        </button>
+                        <div class="text-xs space-y-1">
+                          <div class="font-semibold" style="color: var(--success);">התמונה מוכנה לשמירה</div>
+                          <div class="flex items-center gap-3">
+                            <button type="button" data-action="preview-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">צפייה</button>
+                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרת תמונה</button>
+                          </div>
+                        </div>
+                      `}
                     </div>
-                  ` : `<p class="text-xs text-[var(--muted-foreground)]">${photoRequired ? 'צירוף קבלה מוגדר כחובה (ניתן לשנות בהגדרות).' : 'התמונה מותאמת אוטומטית לשמירה מהירה במכשיר.'}</p>`}
+                  ` : `<p class="text-xs text-[var(--muted-foreground)]">${photoRequired ? 'צירוף קבלה (תמונה או PDF) מוגדר כחובה — ניתן לשנות בהגדרות.' : 'אפשר לצלם או להעלות תמונה מהגלריה, או לצרף קובץ PDF מהמכשיר או מדרייבים מחוברים.'}</p>`}
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">תאריך *</span>
-                    <input name="date" type="date" required value="${escapeHtml(editingRecord ? editingRecord.date : todayISO())}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                    <input name="date" type="date" required value="${escapeHtml(draftF ? draftF.date : (editingRecord ? editingRecord.date : todayISO()))}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                   </label>
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">סוג פעולה *</span>
                     <select name="type" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs">
-                      ${ACTION_TYPES.map(t => `<option value="${t}" ${(editingRecord ? editingRecord.type : 'טיפול') === t ? 'selected' : ''}>${t}</option>`).join('')}
+                      ${ACTION_TYPES.map(t => `<option value="${t}" ${(draftF ? draftF.type : (editingRecord ? editingRecord.type : 'טיפול')) === t ? 'selected' : ''}>${t}</option>`).join('')}
                     </select>
                   </label>
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">קילומטראז'</span>
-                    <input name="km" type="number" inputmode="numeric" min="0" value="${editingRecord ? (editingRecord.km || '') : (v.currentKm || '')}" placeholder="78420" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
+                    <input name="km" type="number" inputmode="numeric" min="0" value="${escapeHtml(draftF ? draftF.km : (editingRecord ? (editingRecord.km || '') : (v.currentKm || '')))}" placeholder="78420" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
                   </label>
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">עלות (₪)</span>
-                    <input name="cost" type="number" inputmode="decimal" min="0" step="1" value="${editingRecord ? (editingRecord.cost || '') : ''}" placeholder="850" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
+                    <input name="cost" type="number" inputmode="decimal" min="0" step="1" value="${escapeHtml(draftF ? draftF.cost : (editingRecord ? (editingRecord.cost || '') : ''))}" placeholder="850" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
                   </label>
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">מוסך / ספק</span>
-                    <input name="garage" type="text" value="${escapeHtml(editingRecord ? editingRecord.garage : v.garage.name)}" placeholder="שם המוסך" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                    <input name="garage" type="text" value="${escapeHtml(draftF ? draftF.garage : (editingRecord ? editingRecord.garage : v.garage.name))}" placeholder="שם המוסך" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                   </label>
                   <label class="space-y-1 block">
                     <span class="text-[var(--muted-foreground)]">אחריות עד תאריך (אופציונלי)</span>
-                    <input name="warrantyUntil" type="date" value="${escapeHtml(editingRecord ? (editingRecord.warrantyUntil || '') : '')}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                    <input name="warrantyUntil" type="date" value="${escapeHtml(draftF ? draftF.warrantyUntil : (editingRecord ? (editingRecord.warrantyUntil || '') : ''))}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                   </label>
                 </div>
 
                 <label class="space-y-1 block text-xs">
                   <span class="text-[var(--muted-foreground)]">הערות ופירוט חלפים</span>
-                  <textarea name="notes" rows="2" placeholder="פירוט העבודה שבוצעה, חלקים, המלצות..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs">${escapeHtml(editingRecord ? editingRecord.notes : '')}</textarea>
+                  <textarea name="notes" rows="2" placeholder="פירוט העבודה שבוצעה, חלקים, המלצות..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs">${escapeHtml(draftF ? draftF.notes : (editingRecord ? editingRecord.notes : ''))}</textarea>
                 </label>
 
                 <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
@@ -2447,6 +2671,7 @@
               <div class="space-y-2.5">
                 ${filtered.map(r => {
                   const thumbSrc = r.photoId ? PhotoDB.cache.get(r.photoId) : null;
+                  const isPdf = thumbSrc ? PhotoDB.isPdfDataUrl(thumbSrc) : false;
                   const wDays = r.warrantyUntil ? diffDaysFromToday(r.warrantyUntil) : null;
                   const warrantyBadge = wDays !== null ? (wDays >= 0
                     ? `<span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums" style="background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success);">${ICONS.checkBadge} באחריות עד ${formatDateHE(r.warrantyUntil)}</span>`
@@ -2470,8 +2695,10 @@
                         <div>
                           ${r.photoId ? `
                             <button data-action="view-gallery" data-photos="${r.photoId}" data-index="0" data-caption="${escapeHtml(r.type + ' · ' + formatDateHE(r.date))}" class="min-h-[40px] inline-flex items-center gap-2 p-1 pr-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] cursor-pointer">
-                              ${thumbSrc ? `<img src="${thumbSrc}" alt="קבלה" class="w-7 h-7 rounded-lg object-cover" />` : `<span class="text-[var(--primary)]">${ICONS.image}</span>`}
-                              <span class="text-xs font-medium">צפייה בקבלה</span>
+                              ${isPdf
+                                ? `<span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style="background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error);">${ICONS.fileText}</span>`
+                                : (thumbSrc ? `<img src="${thumbSrc}" alt="קבלה" class="w-7 h-7 rounded-lg object-cover" />` : `<span class="text-[var(--primary)]">${ICONS.image}</span>`)}
+                              <span class="text-xs font-medium">${isPdf ? 'צפייה בקבלה (PDF)' : 'צפייה בקבלה'}</span>
                             </button>
                           ` : '<span></span>'}
                         </div>
@@ -2537,7 +2764,7 @@
                 <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">עריכת פרטים, תמונה או סמליל, נתוני תחנת דלק ומועדים</p>
               </div>
               <button type="button" data-action="open-add-vehicle" class="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
-                ${ICONS.plus} <span>הוספת רכב</span>
+                ${ICONS.plus} <span>הוספת רכב חדש</span>
               </button>
             </div>
             <div class="divide-y divide-[var(--card-border)]">
@@ -2692,7 +2919,7 @@
           <!-- 4. Maintenance Preferences -->
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
             <h2 class="text-base sm:text-lg font-bold mb-1">העדפות יומן טיפולים</h2>
-            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא תמונה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
+            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה (תמונה או PDF) כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא קבלה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
           </section>
 
           <!-- 5. Install on Phone (PWA Guidance) -->
@@ -2713,7 +2940,7 @@
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
             <div>
               <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
-              <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים, הרשימות והתמונות</p>
+              <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים והקבלות (תמונות ו-PDF) והרשימות</p>
             </div>
             <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 pt-1">
               <button type="button" data-action="share-backup" class="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold cursor-pointer hover:opacity-90">
@@ -2732,8 +2959,8 @@
             </div>
           </section>
 
-          <!-- 7. Explicit Save Section at Bottom of Settings -->
-          <section id="settings-save-section" class="rounded-2xl bg-[var(--card)] border-2 p-4 sm:p-5 space-y-3" style="border-color: ${dirty ? 'var(--primary)' : 'var(--border)'};">
+          <!-- 7. Explicit Save Section at Bottom of Settings (Desktop only; mobile uses sticky save bar) -->
+          <section id="settings-save-section" class="hidden md:block rounded-2xl bg-[var(--card)] border-2 p-4 sm:p-5 space-y-3" style="border-color: ${dirty ? 'var(--primary)' : 'var(--border)'};">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="space-y-0.5">
                 <h2 class="text-base font-bold">${dirty ? 'שמירת שינויים בהגדרות' : 'סטטוס הגדרות'}</h2>
@@ -3231,7 +3458,7 @@
     function renderStickySettingsSaveBar() {
       if (ui.activeTab !== 'settings' || !isSettingsDirty()) return '';
       return `
-        <div id="settings-sticky-save-bar" class="fixed left-3 right-3 md:left-6 md:right-[17.5rem] fab-pos md:bottom-5 z-30 max-w-3xl mx-auto rounded-2xl bg-[var(--card)] border-2 border-[var(--primary)] shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 fade-in">
+        <div id="settings-sticky-save-bar" class="md:hidden fixed left-3 right-3 fab-pos z-30 max-w-3xl mx-auto rounded-2xl bg-[var(--card)] border-2 border-[var(--primary)] shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 fade-in">
           <div class="flex items-center gap-2 text-sm font-bold min-w-0">
             <span class="status-dot shrink-0" style="background: var(--warning);"></span>
             <span class="truncate">יש שינויים שלא נשמרו</span>
@@ -3285,7 +3512,7 @@
           </div>
           <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs space-y-1">
             <div class="font-semibold">נשמר במכשיר</div>
-            <div class="text-[var(--muted-foreground)] leading-relaxed">הנתונים והתמונות נשארים פרטיים אצלך במכשיר.</div>
+            <div class="text-[var(--muted-foreground)] leading-relaxed">הנתונים, המסמכים והתמונות נשארים פרטיים אצלך במכשיר.</div>
           </div>
         </aside>
 
@@ -3313,6 +3540,18 @@
       bindDynamicListeners();
     }
 
+    async function saveDocument(key, dataUrl) {
+      const v = getActiveVehicle();
+      if (!v.documents) v.documents = {};
+      const docId = v.documents[key] || uid('doc');
+      await PhotoDB.save(docId, dataUrl);
+      v.documents[key] = docId;
+      saveState();
+      const slot = DOCUMENT_SLOTS.find(s => s.key === key);
+      showToast(`${slot ? slot.label : 'המסמך'} נשמר בארנק המסמכים`, 'success');
+      render();
+    }
+
     function bindDynamicListeners() {
       ui.activeFormSavers = {};
       const trackFormDirty = (formEl, key) => {
@@ -3328,16 +3567,19 @@
           const key = input.getAttribute('data-doc-upload');
           try {
             const compressed = await PhotoDB.compressImageFile(file, 1400, 0.84);
-            const v = getActiveVehicle();
-            if (!v.documents) v.documents = {};
-            const docId = v.documents[key] || uid('doc');
-            await PhotoDB.save(docId, compressed);
-            v.documents[key] = docId;
-            saveState();
-            const slot = DOCUMENT_SLOTS.find(s => s.key === key);
-            showToast(`${slot ? slot.label : 'המסמך'} נשמר בארנק המסמכים`, 'success');
-            render();
+            await saveDocument(key, compressed);
           } catch (err) { showToast(err.message || 'שגיאה בשמירת המסמך', 'error'); }
+        });
+      });
+
+      document.querySelectorAll('input[data-doc-pdf-upload]').forEach(input => {
+        input.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0]; if (!file) return;
+          const key = input.getAttribute('data-doc-pdf-upload');
+          try {
+            const pdfDataUrl = await PhotoDB.readPdfFile(file);
+            await saveDocument(key, pdfDataUrl);
+          } catch (err) { showToast(err.message || 'שגיאה בטעינת קובץ ה-PDF', 'error'); }
         });
       });
 
@@ -3391,18 +3633,20 @@
         emergForm.addEventListener('submit', (e) => { e.preventDefault(); saveEmergency(); });
       }
 
-      const handleMaintPhoto = async (e) => {
-        const file = e.target.files && e.target.files[0]; if (!file) return;
-        try {
-          ui.maintDraftPhotoDataUrl = await PhotoDB.compressImageFile(file, 1280, 0.8);
-          ui.maintDraftPhotoRemoved = false;
-          ui.dirtyForms.add('maint');
-          showToast('התמונה מוכנה לשמירה', 'success');
-          render();
-        } catch (err) { showToast(err.message || 'שגיאה בטעינת התמונה', 'error'); }
-      };
-      const mpIn = document.getElementById('maint-photo-input'); if (mpIn) mpIn.addEventListener('change', handleMaintPhoto);
-      const mpCam = document.getElementById('maint-photo-cam'); if (mpCam) mpCam.addEventListener('change', handleMaintPhoto);
+      const mpPdf = document.getElementById('maint-pdf-input');
+      if (mpPdf) {
+        mpPdf.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0]; if (!file) return;
+          try {
+            captureMaintFormDraft();
+            ui.maintDraftPhotoDataUrl = await PhotoDB.readPdfFile(file);
+            ui.maintDraftPhotoRemoved = false;
+            ui.dirtyForms.add('maint');
+            showToast('קובץ ה-PDF מוכן לשמירה', 'success');
+            render();
+          } catch (err) { showToast(err.message || 'שגיאה בטעינת קובץ ה-PDF', 'error'); }
+        });
+      }
 
       const maintForm = document.getElementById('maint-form');
       if (maintForm) {
@@ -3411,7 +3655,7 @@
           const v = getActiveVehicle();
           const existing = ui.maintEditingId ? v.maintenance.find(m => m.id === ui.maintEditingId) : null;
           if (appState.preferences.requireMaintenancePhoto && !ui.maintDraftPhotoDataUrl) {
-            showToast('יש לצרף תמונת קבלה לפני השמירה (ניתן לבטל חובה זו בהגדרות)', 'warning');
+            showToast('יש לצרף קבלה (תמונה או PDF) לפני השמירה (ניתן לבטל חובה זו בהגדרות)', 'warning');
             return false;
           }
           const fd = new FormData(maintForm);
@@ -3429,7 +3673,7 @@
           else { v.maintenance.unshift(recordData); showToast('רשומת טיפול חדשה נשמרה', 'success'); }
           maybeAutoUpdateKm(v, recordData.km);
           ui.dirtyForms.delete('maint');
-          ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
+          ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
           saveState(); render();
           return true;
         };
@@ -3482,7 +3726,7 @@
             if (!statePayload || !Array.isArray(statePayload.vehicles) || statePayload.vehicles.length === 0) throw new Error('קובץ הגיבוי אינו תקין');
             if (parsed.photos && typeof parsed.photos === 'object') {
               for (const [pid, dataUrl] of Object.entries(parsed.photos)) {
-                if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) await PhotoDB.save(pid, dataUrl);
+                if (typeof dataUrl === 'string' && (dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:application/pdf'))) await PhotoDB.save(pid, dataUrl);
               }
             }
             localStorage.setItem(STORAGE_KEY, JSON.stringify(statePayload));
@@ -3651,11 +3895,49 @@
         case 'edit-vehicle-specs': ui.vehicleMenuOpen = false; render(); showVehicleEditorModal(btn.getAttribute('data-id') || v.id, 'specs'); break;
         case 'edit-vehicle-deadlines': ui.vehicleMenuOpen = false; render(); showVehicleEditorModal(btn.getAttribute('data-id') || v.id, 'deadlines'); break;
 
+        case 'pick-doc-image': {
+          const docKey = btn.getAttribute('data-doc-key');
+          const slot = DOCUMENT_SLOTS.find(s => s.key === docKey);
+          showMediaSourceSheet({
+            title: `העלאת תמונה — ${slot ? slot.label : 'מסמך'}`,
+            subtitle: 'בחירת צילום במצלמה או העלאה מהגלריה',
+            includePdf: false,
+            onImageFile: async (file) => {
+              try {
+                const compressed = await PhotoDB.compressImageFile(file, 1400, 0.84);
+                await saveDocument(docKey, compressed);
+              } catch (err) { showToast(err.message || 'שגיאה בשמירת המסמך', 'error'); }
+            }
+          });
+          break;
+        }
+        case 'replace-doc': {
+          const docKey = btn.getAttribute('data-doc-key');
+          const slot = DOCUMENT_SLOTS.find(s => s.key === docKey);
+          showMediaSourceSheet({
+            title: `החלפת ${slot ? slot.label : 'מסמך'}`,
+            subtitle: 'בחירת תמונה מהמצלמה/גלריה או קובץ PDF',
+            includePdf: true,
+            onImageFile: async (file) => {
+              try {
+                const compressed = await PhotoDB.compressImageFile(file, 1400, 0.84);
+                await saveDocument(docKey, compressed);
+              } catch (err) { showToast(err.message || 'שגיאה בשמירת המסמך', 'error'); }
+            },
+            onPdfFile: async (file) => {
+              try {
+                const pdfDataUrl = await PhotoDB.readPdfFile(file);
+                await saveDocument(docKey, pdfDataUrl);
+              } catch (err) { showToast(err.message || 'שגיאה בטעינת קובץ ה-PDF', 'error'); }
+            }
+          });
+          break;
+        }
         case 'delete-doc': {
           const docKey = btn.getAttribute('data-doc-key');
           const slot = DOCUMENT_SLOTS.find(s => s.key === docKey);
           showConfirmModal({
-            title: `הסרת ${slot ? slot.label : 'מסמך'}`, message: 'הצילום יימחק מארנק המסמכים של רכב זה. להמשיך?',
+            title: `הסרת ${slot ? slot.label : 'מסמך'}`, message: 'הקובץ יימחק מארנק המסמכים של רכב זה. להמשיך?',
             confirmLabel: 'הסרה', danger: true,
             onConfirm: async () => {
               if (v.documents?.[docKey]) { await PhotoDB.remove(v.documents[docKey]); v.documents[docKey] = null; saveState(); showToast('המסמך הוסר', 'info'); render(); }
@@ -3671,7 +3953,7 @@
 
         case 'quick-add-maint':
           guardUnsavedChanges(() => {
-            ui.activeTab = 'maintenance'; ui.maintFormOpen = true; ui.maintEditingId = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
+            ui.activeTab = 'maintenance'; ui.maintFormOpen = true; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
             render(); scrollToTop();
           });
           break;
@@ -3692,21 +3974,50 @@
           if (ui.maintFormOpen) {
             guardUnsavedChanges(() => { clearInlineEdits('maint'); render(); }, 'maint');
           } else {
-            ui.maintFormOpen = true; ui.maintEditingId = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
+            ui.maintFormOpen = true; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
             render(); scrollToTop();
           }
           break;
         case 'close-maint-form':
           guardUnsavedChanges(() => { clearInlineEdits('maint'); render(); }, 'maint');
           break;
-        case 'remove-draft-photo': ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = true; ui.dirtyForms.add('maint'); render(); break;
+        case 'pick-maint-image':
+          captureMaintFormDraft();
+          showMediaSourceSheet({
+            title: 'העלאת תמונת קבלה',
+            subtitle: 'בחירת צילום במצלמה או העלאה מהגלריה',
+            includePdf: false,
+            onImageFile: async (file) => {
+              try {
+                captureMaintFormDraft();
+                ui.maintDraftPhotoDataUrl = await PhotoDB.compressImageFile(file, 1280, 0.8);
+                ui.maintDraftPhotoRemoved = false;
+                ui.dirtyForms.add('maint');
+                showToast('התמונה מוכנה לשמירה', 'success');
+                render();
+              } catch (err) { showToast(err.message || 'שגיאה בטעינת התמונה', 'error'); }
+            }
+          });
+          break;
+        case 'preview-draft-photo':
+          if (ui.maintDraftPhotoDataUrl) {
+            openResolvedLightbox([{ id: 'draft', url: ui.maintDraftPhotoDataUrl }], 0, 'תצוגה מקדימה — קבלה');
+          }
+          break;
+        case 'remove-draft-photo':
+          captureMaintFormDraft();
+          ui.maintDraftPhotoDataUrl = null;
+          ui.maintDraftPhotoRemoved = true;
+          ui.dirtyForms.add('maint');
+          render();
+          break;
         case 'filter-maint-type': ui.maintFilterType = btn.getAttribute('data-type'); render(); break;
         case 'reset-maint-filter': ui.maintFilterType = 'הכל'; ui.maintSearch = ''; render(); break;
         case 'edit-maint': {
           const id = btn.getAttribute('data-id'); const rec = v.maintenance.find(m => m.id === id); if (!rec) return;
           guardUnsavedChanges(async () => {
             clearInlineEdits('maint');
-            ui.maintEditingId = id; ui.maintFormOpen = true; ui.maintDraftPhotoRemoved = false;
+            ui.maintEditingId = id; ui.maintFormOpen = true; ui.maintFormDraft = null; ui.maintDraftPhotoRemoved = false;
             ui.maintDraftPhotoDataUrl = rec.photoId ? await PhotoDB.get(rec.photoId) : null;
             render(); scrollToTop();
           }, 'maint');
