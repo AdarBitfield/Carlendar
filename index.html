@@ -1525,7 +1525,7 @@
                     <span class="shrink-0" style="color: var(--error);">${ICONS.shield}</span>
                     <h3 class="text-base font-bold truncate">מה לעשות בתאונה</h3>
                   </div>
-                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">זמין אופליין · ${escapeHtml(v.nickname)}${v.plate ? ` · ${escapeHtml(formatIsraeliPlate(v.plate))}` : ''}</p>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(v.nickname)}${v.plate ? ` · ${escapeHtml(formatIsraeliPlate(v.plate))}` : ''}</p>
                 </div>
                 <button type="button" id="acc-sheet-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer shrink-0" aria-label="סגירה">${ICONS.close}</button>
               </div>
@@ -3031,8 +3031,8 @@
           <section id="doc-wallet-section" class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h2 class="text-base sm:text-lg font-bold">ארנק מסמכים (אופליין)</h2>
-                <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">רישיון רכב, ביטוח וטסט — שליפה מיידית בלי קליטה (תמונה או PDF)</p>
+                <h2 class="text-base sm:text-lg font-bold">ארנק מסמכים</h2>
+                <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">רישיון רכב, ביטוח וטסט — שליפה מיידית בלי קליטה</p>
               </div>
               <span class="text-sm font-bold tabular-nums text-[var(--muted-foreground)]">${docsSavedCount}/4</span>
             </div>
@@ -3297,7 +3297,7 @@
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 text-xs">
                       <span class="text-[var(--primary)]">${ICONS.fileText}</span>
-                      <span class="font-semibold">קבלה (תמונה או PDF) ${photoRequired ? '<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/12 text-[var(--primary)] mr-1">חובה</span>' : '(אופציונלי)'}</span>
+                      <span class="font-semibold">קבלה ${photoRequired ? '<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/12 text-[var(--primary)] mr-1">חובה</span>' : '(אופציונלי)'}</span>
                     </div>
                     <div class="flex items-center gap-1.5">
                       <button type="button" data-action="pick-maint-image" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
@@ -3336,7 +3336,7 @@
                         </div>
                       `}
                     </div>
-                  ` : `<p class="text-xs text-[var(--muted-foreground)]">${photoRequired ? 'צירוף קבלה (תמונה או PDF) מוגדר כחובה — ניתן לשנות בהגדרות.' : 'אפשר לצלם או להעלות תמונה מהגלריה, או לצרף קובץ PDF מהמכשיר או מדרייבים מחוברים.'}</p>`}
+                  ` : `<p class="text-xs text-[var(--muted-foreground)]">${photoRequired ? 'צירוף קבלה מוגדר כחובה — ניתן לשנות בהגדרות.' : 'אפשר לצלם או להעלות תמונה מהגלריה, או לצרף קובץ PDF מהמכשיר או מדרייבים מחוברים.'}</p>`}
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -3662,7 +3662,7 @@
           <!-- 4. Maintenance Preferences -->
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
             <h2 class="text-base sm:text-lg font-bold mb-1">העדפות יומן טיפולים</h2>
-            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה (תמונה או PDF) כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא קבלה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
+            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא קבלה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
           </section>
 
           <!-- 5. Install on Phone (PWA Guidance) -->
@@ -3688,7 +3688,7 @@
                 <div class="space-y-2">
                   <div>
                     <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
-                    <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים והקבלות (תמונות ו-PDF) והרשימות</p>
+                    <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים, הקבלות והרשימות</p>
                   </div>
                   <div class="inline-flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm" style="background: color-mix(in srgb, ${bsColor} 10%, var(--background)); border-color: color-mix(in srgb, ${bsColor} 32%, var(--border));">
                     <span class="status-dot shrink-0" style="background: ${bsColor};"></span>
@@ -4433,7 +4433,7 @@
           const v = getActiveVehicle();
           const existing = ui.maintEditingId ? v.maintenance.find(m => m.id === ui.maintEditingId) : null;
           if (appState.preferences.requireMaintenancePhoto && !ui.maintDraftPhotoDataUrl) {
-            showToast('יש לצרף קבלה (תמונה או PDF) לפני השמירה (ניתן לבטל חובה זו בהגדרות)', 'warning');
+            showToast('יש לצרף קבלה לפני השמירה (ניתן לבטל חובה זו בהגדרות)', 'warning');
             return false;
           }
           const fd = new FormData(maintForm);
