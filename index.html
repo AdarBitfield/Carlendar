@@ -214,6 +214,34 @@
       { key: 'testPhotoId', label: 'אישור טסט אחרון', short: 'אישור טסט' }
     ];
 
+    const CONSUMABLE_SLOTS = [
+      { key: 'tires', label: 'צמיגים', defaultMonths: 48, defaultKm: 60000 },
+      { key: 'battery', label: 'מצבר', defaultMonths: 36, defaultKm: 0 },
+      { key: 'wipers', label: 'מגבים', defaultMonths: 12, defaultKm: 0 },
+      { key: 'timing', label: 'רצועת טיימינג', defaultMonths: 60, defaultKm: 90000 }
+    ];
+
+    const ACCIDENT_STEPS = [
+      { id: 'acc_safety', text: 'וידוא בטיחות — עצירה בצד, הפעלת אורות מצוקה ולבישת אפוד זוהר' },
+      { id: 'acc_injuries', text: 'בדיקה אם יש נפגעים — במידת הצורך חיוג מיידי למד"א (101) ומשטרה (100)' },
+      { id: 'acc_photos', text: 'צילום הזירה — מיקום הרכבים, סימני בלימה ונזקים מכל הזוויות' },
+      { id: 'acc_details', text: 'איסוף פרטי הצד השני — ת.ז., רישיון נהיגה, רישיון רכב, ביטוח חובה וטלפון' },
+      { id: 'acc_witnesses', text: 'פרטי עדים — שם וטלפון אם היו עדים במקום' },
+      { id: 'acc_tow', text: 'תיאום עם סוכן הביטוח / גרר ושמירת קבלות לפני פינוי' }
+    ];
+
+    const TEST_PREP_STEPS = [
+      { id: 'tp_license', text: 'רישיון רכב תקף ואישור תשלום אגרת רישוי' },
+      { id: 'tp_insurance', text: 'תעודת ביטוח חובה בתוקף' },
+      { id: 'tp_id', text: 'תעודת זהות (או ייפוי כוח אם הרכב אינו על שמך)' },
+      { id: 'tp_lights', text: 'בדיקת כל האורות — דרך, גבוה, איתות, בלימה ורוורס' },
+      { id: 'tp_wipers', text: 'מגבים תקינים ומילוי מים במכל שטיפת השמשה' },
+      { id: 'tp_tires', text: 'צמיגים תקינים (ללא סדקים/שחיקה) ולחץ אוויר תקין' },
+      { id: 'tp_safety', text: 'משולש אזהרה ואפוד זוהר זמינים ברכב' },
+      { id: 'tp_plate', text: 'לוחית רישוי נקייה וקריאה ופנסים ללא עכירות או סדק' },
+      { id: 'tp_brake', text: 'בלם יד, צופר ותפקוד איתות מצוקה' }
+    ];
+
     const APP_COLOR_SCHEMES = [
       { id: 'carlendar', name: 'Carlendar', subtitle: 'ירוק יער + לילך', light: { primary: '#103623', secondary: '#8a4baf' }, dark: { primary: '#4fb984', secondary: '#cea3e0' } },
       { id: 'default',   name: 'כחול קלאסי', subtitle: 'כחול + תכלת',    light: { primary: '#2563eb', secondary: '#0ea5e9' }, dark: { primary: '#3b82f6', secondary: '#38bdf8' } },
@@ -550,6 +578,95 @@
       return { level, badge, primaryLine, secondaryLine, pct: Math.max(dUrg.pct, kmUrg.pct) };
     }
 
+    function addMonthsISO(isoDate, months) {
+      if (!isoDate || !months || Number(months) <= 0) return '';
+      const d = new Date(isoDate + 'T12:00:00');
+      if (isNaN(d.getTime())) return '';
+      d.setMonth(d.getMonth() + Number(months));
+      return d.toISOString().slice(0, 10);
+    }
+
+    function getConsumableUrgency(item, currentKm = 0) {
+      const hasDate = Boolean(item && item.lastDate);
+      const intervalMonths = Number(item?.intervalMonths) || 0;
+      const intervalKm = Number(item?.intervalKm) || 0;
+      const lastKm = Number(item?.lastKm) || 0;
+      const curKm = Number(currentKm) || 0;
+
+      const dueDate = (hasDate && intervalMonths > 0) ? addMonthsISO(item.lastDate, intervalMonths) : '';
+      const dUrg = dueDate ? getDateUrgency(dueDate) : { level: 'none', severity: 0, badge: 'לא הוגדר', headline: 'לא הוגדר', days: null, pct: 0 };
+
+      let kmUrg = { level: 'none', severity: 0, text: null, kmLeft: null, pct: 0 };
+      if (lastKm > 0 && intervalKm > 0 && curKm > 0) {
+        const nextKm = lastKm + intervalKm;
+        const kmLeft = nextKm - curKm;
+        if (kmLeft <= 0) {
+          kmUrg = { level: 'error', severity: 3, text: kmLeft === 0 ? 'הגיע מועד ההחלפה' : `חריגה ${formatNumber(Math.abs(kmLeft))} ק"מ`, kmLeft, pct: 100 };
+        } else if (kmLeft <= 2000) {
+          kmUrg = { level: 'error', severity: 3, text: `עוד ${formatNumber(kmLeft)} ק"מ`, kmLeft, pct: 92 };
+        } else if (kmLeft <= 5000) {
+          kmUrg = { level: 'warning', severity: 2, text: `עוד ${formatNumber(kmLeft)} ק"מ`, kmLeft, pct: 72 };
+        } else {
+          kmUrg = { level: 'success', severity: 1, text: `עוד ${formatNumber(kmLeft)} ק"מ`, kmLeft, pct: Math.max(15, Math.min(48, Math.round(100 - (Math.min(kmLeft, intervalKm) / intervalKm) * 85))) };
+        }
+      }
+
+      if (!hasDate && !(lastKm > 0)) {
+        return { level: 'none', badge: 'לא הוזן', primary: 'לא הוזן תיעוד', secondary: 'לחיצה להוספת תאריך/ק"מ', dueDate: '', pct: 0 };
+      }
+
+      const maxSev = Math.max(dUrg.severity, kmUrg.severity);
+      const mapLevel = { 0: 'none', 1: 'success', 2: 'warning', 3: 'error' };
+      const mapBadge = { 0: 'מתועד', 1: 'תקין', 2: 'בקרוב', 3: 'דחוף' };
+      let badge = mapBadge[maxSev];
+      if ((dUrg.days !== null && dUrg.days < 0) || (kmUrg.kmLeft !== null && kmUrg.kmLeft <= 0)) badge = 'עבר המועד';
+
+      let primary = hasDate ? `הוחלף ${formatDateHE(item.lastDate)}` : `${formatNumber(lastKm)} ק"מ`;
+      let secondary = dueDate ? `יעד: ${formatDateHE(dueDate)}` : (kmUrg.text || 'ניתן להגדיר מרווח החלפה');
+      if (kmUrg.severity > dUrg.severity && kmUrg.text) {
+        primary = kmUrg.text;
+        secondary = hasDate ? `הוחלף ${formatDateHE(item.lastDate)}` : `הוחלף ב-${formatNumber(lastKm)} ק"מ`;
+      } else if (dUrg.days !== null) {
+        primary = dUrg.headline;
+        secondary = kmUrg.text ? `${formatDateHE(dueDate)} · ${kmUrg.text}` : `יעד: ${formatDateHE(dueDate)}`;
+      }
+      return { level: mapLevel[maxSev], badge, primary, secondary, dueDate, pct: Math.max(dUrg.pct, kmUrg.pct) };
+    }
+
+    function getBackupStatus() {
+      const last = appState.lastBackupAt || '';
+      if (!last) {
+        return {
+          hasBackup: false,
+          daysAgo: null,
+          isStale: true,
+          label: 'עדיין לא בוצע גיבוי',
+          detail: 'מומלץ לשמור עותק בטוח במכשיר או בדרייב',
+          level: 'warning',
+          shouldNudge: !appState.isSampleMode && !isNudgeDismissedRecently(appState.backupNudgeDismissedAt)
+        };
+      }
+      const d = diffDaysFromToday(last);
+      const daysAgo = d === null ? 0 : Math.max(0, -d);
+      const isStale = daysAgo >= 30;
+      const rel = daysAgo === 0 ? 'היום' : daysAgo === 1 ? 'אתמול' : `לפני ${daysAgo} ימים`;
+      return {
+        hasBackup: true,
+        daysAgo,
+        isStale,
+        label: `גיבוי אחרון: ${formatDateHE(last)} (${rel})`,
+        detail: isStale ? 'עבר יותר מחודש מאז הגיבוי האחרון — כדאי לגבות עכשיו' : 'הנתונים שלך מגובים לאחרונה',
+        level: isStale ? 'warning' : 'success',
+        shouldNudge: !appState.isSampleMode && isStale && !isNudgeDismissedRecently(appState.backupNudgeDismissedAt)
+      };
+    }
+
+    function isNudgeDismissedRecently(isoDate) {
+      if (!isoDate) return false;
+      const d = diffDaysFromToday(isoDate);
+      return d !== null && -d < 14;
+    }
+
     function downloadICS(title, isoDate, description) {
       if (!isoDate) {
         showToast('יש להגדיר תאריך לפני הוספה ליומן', 'warning');
@@ -757,6 +874,22 @@
     // =========================================================================
     // 4. STATE, SEED DATA & THEME ENGINE
     // =========================================================================
+    function createEmptyConsumables() {
+      const out = {};
+      for (const s of CONSUMABLE_SLOTS) {
+        out[s.key] = {
+          lastDate: '',
+          lastKm: '',
+          intervalMonths: s.defaultMonths,
+          intervalKm: s.defaultKm,
+          warrantyUntil: '',
+          brand: '',
+          notes: ''
+        };
+      }
+      return out;
+    }
+
     function createEmptyVehicle(name = 'הרכב שלי', existingVehicles = []) {
       return {
         id: uid('veh'), nickname: name, makeModel: '', year: new Date().getFullYear(),
@@ -765,7 +898,11 @@
         documents: { licensePhotoId: null, mandatoryInsPhotoId: null, compInsPhotoId: null, testPhotoId: null },
         deadlines: { testDate: '', serviceDate: '', serviceNextKm: '', mandatoryInsDate: '', compInsDate: '' },
         garage: { name: '', mechanic: '', phone: '' },
+        insuranceContact: { agentName: '', company: '', policyNumber: '', phone: '' },
         emergency: { label: 'שירותי דרך וגרר', phone: '' },
+        consumables: createEmptyConsumables(),
+        accidentKit: { checked: {}, notes: '', photoIds: [], updatedAt: '' },
+        testPrepChecked: {},
         maintenance: [], trips: [],
         gear: {
           car: [
@@ -789,6 +926,8 @@
         schemaVersion: CURRENT_SCHEMA_VERSION,
         isSampleMode: true,
         sampleBannerDismissed: false,
+        lastBackupAt: '',
+        backupNudgeDismissedAt: '',
         activeVehicleId: vehId,
         modules: { trips: false, gear: false, fuel: false },
         preferences: {
@@ -807,7 +946,16 @@
           documents: { licensePhotoId: null, mandatoryInsPhotoId: null, compInsPhotoId: null, testPhotoId: null },
           deadlines: { testDate: todayISO(7), serviceDate: todayISO(23), serviceNextKm: 79300, mandatoryInsDate: todayISO(148), compInsDate: todayISO(26) },
           garage: { name: 'מוסך הדרך המהירה', mechanic: 'יוסי כהן', phone: '052-847-1920' },
+          insuranceContact: { agentName: 'דנה לוי', company: 'הראל ביטוח', policyNumber: 'IL-4829130', phone: '03-654-3210' },
           emergency: { label: 'שגריר — שירותי דרך וגרר', phone: '*8888' },
+          consumables: {
+            tires: { lastDate: todayISO(-235), lastKm: 69800, intervalMonths: 48, intervalKm: 60000, warrantyUntil: todayISO(130), brand: 'Michelin Primacy 4', notes: 'זוג צמיגים קדמיים + כיוון פרונט' },
+            battery: { lastDate: todayISO(-320), lastKm: 66350, intervalMonths: 36, intervalKm: 0, warrantyUntil: todayISO(410), brand: 'Varta 60Ah', notes: 'הוחלף במוסך המרכזי' },
+            wipers: { lastDate: todayISO(-345), lastKm: '', intervalMonths: 12, intervalKm: 0, warrantyUntil: '', brand: 'Bosch Aerotwin', notes: '' },
+            timing: { lastDate: '', lastKm: '', intervalMonths: 60, intervalKm: 90000, warrantyUntil: '', brand: '', notes: '' }
+          },
+          accidentKit: { checked: {}, notes: '', photoIds: [], updatedAt: '' },
+          testPrepChecked: {},
           maintenance: [
             { id: uid('m'), date: todayISO(-115), type: 'טיפול', km: 75100, cost: 1450, garage: 'מוסך הדרך המהירה', notes: 'טיפול 75,000 — שמן סינתטי מלא 5W-30, פילטר שמן, פילטר מזגן ובדיקת רפידות בלמים.', warrantyUntil: '', photoId: null },
             { id: uid('m'), date: todayISO(-235), type: 'צמיגים', km: 69800, cost: 1280, garage: 'פנצ\'ריית הצפון', notes: 'החלפת זוג צמיגים קדמיים Michelin Primacy 4 (225/55R19 99V) + איזון גלגלים וכיוון פרונט.', warrantyUntil: todayISO(130), photoId: null },
@@ -852,6 +1000,8 @@
         parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
         parsed.isSampleMode = typeof parsed.isSampleMode === 'boolean' ? parsed.isSampleMode : (parsed.vehicles.length === 1 && parsed.vehicles[0].id === 'veh_sample_1');
         parsed.sampleBannerDismissed = Boolean(parsed.sampleBannerDismissed);
+        parsed.lastBackupAt = typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : '';
+        parsed.backupNudgeDismissedAt = typeof parsed.backupNudgeDismissedAt === 'string' ? parsed.backupNudgeDismissedAt : '';
         parsed.modules = Object.assign({ trips: false, gear: false, fuel: false }, parsed.modules || {});
         parsed.preferences = Object.assign({ requireMaintenancePhoto: true, theme: 'system', textScale: 'normal', colorScheme: 'carlendar', customPrimary: '#103623', customSecondary: '#8a4baf' }, parsed.preferences || {});
         if (!TEXT_SCALE_MAP[parsed.preferences.textScale]) parsed.preferences.textScale = 'normal';
@@ -860,24 +1010,38 @@
           parsed.preferences.colorScheme = 'carlendar';
         }
 
-        parsed.vehicles = parsed.vehicles.map((v, idx) => ({
-          ...createEmptyVehicle(v.nickname || 'רכב'),
-          ...v,
-          plate: formatIsraeliPlate(v.plate || ''),
-          tireSize: formatTireSize(v.tireSize || ''),
-          shape: VEHICLE_SHAPES[v.shape] ? v.shape : 'sedan',
-          color: v.color || VEHICLE_COLORS[idx % VEHICLE_COLORS.length].hex,
-          photoId: v.photoId || null,
-          specs: Object.assign({ fuelType: '', tirePressureFront: '', tirePressureRear: '', tirePressureOffroad: '', oilType: '' }, v.specs || {}),
-          documents: Object.assign({ licensePhotoId: null, mandatoryInsPhotoId: null, compInsPhotoId: null, testPhotoId: null }, v.documents || {}),
-          deadlines: Object.assign({ testDate: '', serviceDate: '', serviceNextKm: '', mandatoryInsDate: '', compInsDate: '' }, v.deadlines || {}),
-          garage: Object.assign({ name: '', mechanic: '', phone: '' }, v.garage || {}),
-          emergency: Object.assign({ label: 'שירותי דרך וגרר', phone: '' }, v.emergency || {}),
-          maintenance: Array.isArray(v.maintenance) ? v.maintenance.map(m => ({ ...m, warrantyUntil: m.warrantyUntil || '' })) : [],
-          trips: Array.isArray(v.trips) ? v.trips.map(t => ({ ...t, startLink: t.startLink || '', routeLink: t.routeLink || '', photoIds: Array.isArray(t.photoIds) ? t.photoIds : [] })) : [],
-          gear: { car: Array.isArray(v.gear?.car) ? v.gear.car : [], trip: Array.isArray(v.gear?.trip) ? v.gear.trip : [] },
-          fuel: Array.isArray(v.fuel) ? v.fuel : []
-        }));
+        parsed.vehicles = parsed.vehicles.map((v, idx) => {
+          const defConsumables = createEmptyConsumables();
+          const mergedConsumables = {};
+          for (const s of CONSUMABLE_SLOTS) {
+            mergedConsumables[s.key] = Object.assign({}, defConsumables[s.key], v.consumables?.[s.key] || {});
+          }
+          return {
+            ...createEmptyVehicle(v.nickname || 'רכב'),
+            ...v,
+            plate: formatIsraeliPlate(v.plate || ''),
+            tireSize: formatTireSize(v.tireSize || ''),
+            shape: VEHICLE_SHAPES[v.shape] ? v.shape : 'sedan',
+            color: v.color || VEHICLE_COLORS[idx % VEHICLE_COLORS.length].hex,
+            photoId: v.photoId || null,
+            specs: Object.assign({ fuelType: '', tirePressureFront: '', tirePressureRear: '', tirePressureOffroad: '', oilType: '' }, v.specs || {}),
+            documents: Object.assign({ licensePhotoId: null, mandatoryInsPhotoId: null, compInsPhotoId: null, testPhotoId: null }, v.documents || {}),
+            deadlines: Object.assign({ testDate: '', serviceDate: '', serviceNextKm: '', mandatoryInsDate: '', compInsDate: '' }, v.deadlines || {}),
+            garage: Object.assign({ name: '', mechanic: '', phone: '' }, v.garage || {}),
+            insuranceContact: Object.assign({ agentName: '', company: '', policyNumber: '', phone: '' }, v.insuranceContact || {}),
+            emergency: Object.assign({ label: 'שירותי דרך וגרר', phone: '' }, v.emergency || {}),
+            consumables: mergedConsumables,
+            accidentKit: Object.assign({ checked: {}, notes: '', photoIds: [], updatedAt: '' }, v.accidentKit || {}, {
+              checked: (v.accidentKit && typeof v.accidentKit.checked === 'object' && v.accidentKit.checked) ? v.accidentKit.checked : {},
+              photoIds: Array.isArray(v.accidentKit?.photoIds) ? v.accidentKit.photoIds : []
+            }),
+            testPrepChecked: (v.testPrepChecked && typeof v.testPrepChecked === 'object') ? v.testPrepChecked : {},
+            maintenance: Array.isArray(v.maintenance) ? v.maintenance.map(m => ({ ...m, warrantyUntil: m.warrantyUntil || '' })) : [],
+            trips: Array.isArray(v.trips) ? v.trips.map(t => ({ ...t, startLink: t.startLink || '', routeLink: t.routeLink || '', photoIds: Array.isArray(t.photoIds) ? t.photoIds : [] })) : [],
+            gear: { car: Array.isArray(v.gear?.car) ? v.gear.car : [], trip: Array.isArray(v.gear?.trip) ? v.gear.trip : [] },
+            fuel: Array.isArray(v.fuel) ? v.fuel : []
+          };
+        });
         if (!parsed.vehicles.some(v => v.id === parsed.activeVehicleId)) parsed.activeVehicleId = parsed.vehicles[0].id;
         return parsed;
       } catch {
@@ -979,6 +1143,7 @@
       onModalClose: null,
       editingQuickKm: false,
       editingGarage: false,
+      editingInsurance: false,
       editingEmergency: false,
       maintFormOpen: false,
       maintEditingId: null,
@@ -1060,12 +1225,13 @@
     }
 
     function clearInlineEdits(keys = null) {
-      const targetKeys = keys ? (Array.isArray(keys) ? keys : [keys]) : ['quickKm', 'garage', 'emergency', 'maint', 'trip', 'gearEdit', 'fuel'];
+      const targetKeys = keys ? (Array.isArray(keys) ? keys : [keys]) : ['quickKm', 'garage', 'insurance', 'emergency', 'maint', 'trip', 'gearEdit', 'fuel'];
       for (const k of targetKeys) {
         ui.dirtyForms.delete(k);
         delete ui.activeFormSavers[k];
         if (k === 'quickKm') ui.editingQuickKm = false;
         if (k === 'garage') ui.editingGarage = false;
+        if (k === 'insurance') ui.editingInsurance = false;
         if (k === 'emergency') ui.editingEmergency = false;
         if (k === 'maint') { ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false; }
         if (k === 'trip') { ui.tripFormOpen = false; ui.tripEditingId = null; ui.tripDraftPhotos = []; ui.tripRemovedPhotoIds = []; }
@@ -1333,6 +1499,467 @@
       document.getElementById('gas-sheet-backdrop').addEventListener('click', (e) => { if (e.target.id === 'gas-sheet-backdrop') closeModal(); });
       document.getElementById('gas-sheet-close').addEventListener('click', closeModal);
       document.getElementById('gas-sheet-edit').addEventListener('click', () => { closeModal(); showVehicleEditorModal(v.id, 'specs'); });
+    }
+
+    /**
+     * Offline Accident Response Sheet (1-tap dials, checklist, notes, photos, share)
+     */
+    function showAccidentSheet() {
+      const v = getActiveVehicle();
+      if (!v.accidentKit) v.accidentKit = { checked: {}, notes: '', photoIds: [], updatedAt: '' };
+      const kit = v.accidentKit;
+      const insPhone = (v.insuranceContact?.phone || '').replace(/\s+/g, '');
+      const towPhone = (v.emergency?.phone || '').replace(/\s+/g, '');
+      const root = document.getElementById('modal-root');
+
+      function drawAccident() {
+        const photoIds = Array.isArray(kit.photoIds) ? kit.photoIds : [];
+        const checkedCount = ACCIDENT_STEPS.filter(s => Boolean(kit.checked?.[s.id])).length;
+        root.innerHTML = `
+          <div class="${modalBackdropClass()}" id="acc-sheet-backdrop">
+            <div class="${modalSheetClass('sm:max-w-lg')} pb-safe" role="dialog" aria-modal="true">
+              ${sheetHandle()}
+              <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2 shrink-0">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="shrink-0" style="color: var(--error);">${ICONS.shield}</span>
+                    <h3 class="text-base font-bold truncate">מה לעשות בתאונה</h3>
+                  </div>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">זמין אופליין · ${escapeHtml(v.nickname)}${v.plate ? ` · ${escapeHtml(formatIsraeliPlate(v.plate))}` : ''}</p>
+                </div>
+                <button type="button" id="acc-sheet-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer shrink-0" aria-label="סגירה">${ICONS.close}</button>
+              </div>
+              <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+                <!-- 1-tap emergency dial buttons -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <a href="tel:101" class="min-h-[54px] rounded-xl border flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-center hover:opacity-90" style="background: color-mix(in srgb, var(--error) 12%, var(--background)); border-color: color-mix(in srgb, var(--error) 35%, var(--border)); color: var(--error);">
+                    <span class="text-xs font-bold">מד"א</span>
+                    <span dir="ltr" class="text-sm font-extrabold tabular-nums">101</span>
+                  </a>
+                  <a href="tel:100" class="min-h-[54px] rounded-xl border flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-center hover:opacity-90" style="background: color-mix(in srgb, var(--primary) 10%, var(--background)); border-color: color-mix(in srgb, var(--primary) 30%, var(--border)); color: var(--primary);">
+                    <span class="text-xs font-bold">משטרה</span>
+                    <span dir="ltr" class="text-sm font-extrabold tabular-nums">100</span>
+                  </a>
+                  ${insPhone ? `
+                    <a href="tel:${escapeHtml(insPhone)}" class="min-h-[54px] rounded-xl border border-[var(--border)] bg-[var(--background)] flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-center hover:opacity-85">
+                      <span class="text-xs font-bold">ביטוח</span>
+                      <span dir="ltr" class="text-xs font-semibold tabular-nums text-[var(--muted-foreground)] truncate max-w-full">${escapeHtml(v.insuranceContact.phone)}</span>
+                    </a>
+                  ` : `
+                    <button type="button" id="acc-setup-ins" class="min-h-[54px] rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
+                      <span class="font-bold">ביטוח</span>
+                      <span>הגדרה</span>
+                    </button>
+                  `}
+                  ${towPhone ? `
+                    <a href="tel:${escapeHtml(towPhone)}" class="min-h-[54px] rounded-xl border border-[var(--border)] bg-[var(--background)] flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-center hover:opacity-85">
+                      <span class="text-xs font-bold">גרר</span>
+                      <span dir="ltr" class="text-xs font-semibold tabular-nums text-[var(--muted-foreground)] truncate max-w-full">${escapeHtml(v.emergency.phone)}</span>
+                    </a>
+                  ` : `
+                    <button type="button" id="acc-setup-tow" class="min-h-[54px] rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] flex flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
+                      <span class="font-bold">גרר</span>
+                      <span>הגדרה</span>
+                    </button>
+                  `}
+                </div>
+
+                <!-- Step-by-step checklist -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold">שלבים לביצוע</span>
+                    <span class="font-bold tabular-nums text-[var(--muted-foreground)]">${checkedCount}/${ACCIDENT_STEPS.length}</span>
+                  </div>
+                  <div class="rounded-2xl border border-[var(--border)] bg-[var(--background)] divide-y divide-[var(--card-border)]">
+                    ${ACCIDENT_STEPS.map(s => {
+                      const done = Boolean(kit.checked?.[s.id]);
+                      return `
+                        <label class="flex items-start gap-3 px-3.5 py-3 min-h-[48px] cursor-pointer">
+                          <input type="checkbox" data-acc-step="${s.id}" ${done ? 'checked' : ''} class="mt-0.5 w-5 h-5 accent-[var(--primary)] shrink-0 cursor-pointer" />
+                          <span class="text-sm leading-snug ${done ? 'line-through text-[var(--muted-foreground)]' : ''}">${escapeHtml(s.text)}</span>
+                        </label>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <!-- Notes -->
+                <label class="block space-y-1.5 text-xs">
+                  <span class="font-bold text-sm">פרטי הצד השני, עדים והערות</span>
+                  <textarea id="acc-notes-input" rows="3" placeholder="שם מלא, ת.ז., מספר רכב, חברת ביטוח, טלפון, שעה ומיקום..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-sm">${escapeHtml(kit.notes || '')}</textarea>
+                </label>
+
+                <!-- Quick evidence photos -->
+                <div class="rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] p-3.5 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-sm font-bold">תיעוד בתמונות (${photoIds.length})</span>
+                    <div class="flex items-center gap-1.5">
+                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                        ${ICONS.camera} <span>צילום</span>
+                        <input id="acc-photo-cam" type="file" accept="image/*" capture="environment" class="hidden" />
+                      </label>
+                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                        ${ICONS.image} <span>גלריה</span>
+                        <input id="acc-photo-gal" type="file" accept="image/*" multiple class="hidden" />
+                      </label>
+                    </div>
+                  </div>
+                  ${photoIds.length > 0 ? `
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                      ${photoIds.map((pid, idx) => {
+                        const src = PhotoDB.cache.get(pid);
+                        return `
+                          <div class="relative">
+                            <button type="button" data-acc-view="${idx}" class="w-16 h-16 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--card)] flex items-center justify-center cursor-pointer">
+                              ${src ? `<img src="${src}" alt="תיעוד" class="w-full h-full object-cover" />` : ICONS.image}
+                            </button>
+                            <button type="button" data-acc-del-photo="${pid}" class="absolute -top-2 -left-2 w-6 h-6 rounded-full text-white flex items-center justify-center text-xs font-bold shadow cursor-pointer" style="background: var(--error);" aria-label="מחיקת תמונה">✕</button>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : `<p class="text-xs text-[var(--muted-foreground)]">התמונות נשמרות אצלך במכשיר גם בלי קליטה.</p>`}
+                </div>
+
+                <!-- Actions -->
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button type="button" id="acc-share-btn" class="flex-1 min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold cursor-pointer hover:opacity-90">
+                    ${ICONS.share} <span>שיתוף סיכום</span>
+                  </button>
+                  <button type="button" id="acc-reset-btn" class="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border)] text-sm font-medium text-[var(--muted-foreground)] cursor-pointer hover:opacity-85">
+                    ${ICONS.rotate} <span>איפוס</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('acc-sheet-backdrop').addEventListener('click', (e) => { if (e.target.id === 'acc-sheet-backdrop') closeModal(); });
+        document.getElementById('acc-sheet-close').addEventListener('click', closeModal);
+
+        const setupIns = document.getElementById('acc-setup-ins');
+        if (setupIns) setupIns.addEventListener('click', () => {
+          closeModal();
+          guardUnsavedChanges(() => { ui.activeTab = 'maintenance'; ui.editingInsurance = true; render(); scrollToTop(); });
+        });
+        const setupTow = document.getElementById('acc-setup-tow');
+        if (setupTow) setupTow.addEventListener('click', () => {
+          closeModal();
+          guardUnsavedChanges(() => { ui.activeTab = 'maintenance'; ui.editingEmergency = true; render(); scrollToTop(); });
+        });
+
+        root.querySelectorAll('[data-acc-step]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            if (!kit.checked) kit.checked = {};
+            kit.checked[cb.getAttribute('data-acc-step')] = cb.checked;
+            kit.updatedAt = todayISO();
+            saveState();
+            drawAccident();
+          });
+        });
+
+        const notesEl = document.getElementById('acc-notes-input');
+        if (notesEl) notesEl.addEventListener('input', () => {
+          kit.notes = notesEl.value;
+          kit.updatedAt = todayISO();
+          saveState();
+        });
+
+        const handleAccFiles = async (e) => {
+          const files = Array.from(e.target.files || []);
+          if (!files.length) return;
+          if (!Array.isArray(kit.photoIds)) kit.photoIds = [];
+          let added = 0;
+          for (const file of files) {
+            try {
+              const compressed = await PhotoDB.compressImageFile(file, 1280, 0.8);
+              const pid = uid('accphoto');
+              await PhotoDB.save(pid, compressed);
+              kit.photoIds.push(pid);
+              added++;
+            } catch {}
+          }
+          if (added > 0) {
+            kit.updatedAt = todayISO();
+            saveState();
+            showToast(added === 1 ? 'תמונה נוספה לתיעוד' : `${added} תמונות נוספו לתיעוד`, 'success');
+            drawAccident();
+          }
+        };
+        const camIn = document.getElementById('acc-photo-cam'); if (camIn) camIn.addEventListener('change', handleAccFiles);
+        const galIn = document.getElementById('acc-photo-gal'); if (galIn) galIn.addEventListener('change', handleAccFiles);
+
+        root.querySelectorAll('[data-acc-view]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-acc-view')) || 0;
+            showGalleryLightbox([...kit.photoIds], idx, `תיעוד אירוע — ${v.nickname}`);
+          });
+        });
+        root.querySelectorAll('[data-acc-del-photo]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const pid = btn.getAttribute('data-acc-del-photo');
+            await PhotoDB.remove(pid);
+            kit.photoIds = (kit.photoIds || []).filter(id => id !== pid);
+            saveState();
+            drawAccident();
+          });
+        });
+
+        document.getElementById('acc-share-btn').addEventListener('click', async () => {
+          const lines = [
+            `תיעוד אירוע — ${v.nickname}${v.plate ? ` (${formatIsraeliPlate(v.plate)})` : ''}`,
+            `תאריך: ${formatDateHE(todayISO())}`,
+            v.insuranceContact?.company || v.insuranceContact?.policyNumber ? `ביטוח: ${[v.insuranceContact.company, v.insuranceContact.policyNumber].filter(Boolean).join(' · ')}` : '',
+            kit.notes ? `\nפרטים והערות:\n${kit.notes}` : ''
+          ].filter(Boolean).join('\n');
+          await shareContent({ title: 'תיעוד אירוע — Carlendar', text: lines });
+        });
+
+        document.getElementById('acc-reset-btn').addEventListener('click', () => {
+          showConfirmModal({
+            title: 'איפוס תיעוד אירוע',
+            message: 'לנקות את הסימונים, ההערות והתמונות מכרטיס התאונה של רכב זה?',
+            confirmLabel: 'איפוס',
+            danger: true,
+            onConfirm: async () => {
+              for (const pid of (kit.photoIds || [])) await PhotoDB.remove(pid);
+              v.accidentKit = { checked: {}, notes: '', photoIds: [], updatedAt: '' };
+              saveState();
+              showToast('כרטיס התאונה אופס', 'info');
+              render();
+            }
+          });
+        });
+      }
+
+      drawAccident();
+    }
+
+    /**
+     * Offline Pre-Test Checklist Sheet
+     */
+    function showTestPrepSheet() {
+      const v = getActiveVehicle();
+      if (!v.testPrepChecked || typeof v.testPrepChecked !== 'object') v.testPrepChecked = {};
+      const root = document.getElementById('modal-root');
+
+      function drawTestPrep() {
+        const doneCount = TEST_PREP_STEPS.filter(s => Boolean(v.testPrepChecked[s.id])).length;
+        const pct = Math.round((doneCount / TEST_PREP_STEPS.length) * 100);
+        root.innerHTML = `
+          <div class="${modalBackdropClass()}" id="tp-sheet-backdrop">
+            <div class="${modalSheetClass('sm:max-w-lg')} pb-safe" role="dialog" aria-modal="true">
+              ${sheetHandle()}
+              <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2 shrink-0">
+                <div class="min-w-0">
+                  <h3 class="text-base font-bold truncate">צ'קליסט לפני טסט</h3>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(v.nickname)}${v.deadlines?.testDate ? ` · מועד הטסט: ${formatDateHE(v.deadlines.testDate)}` : ''}</p>
+                </div>
+                <button type="button" id="tp-sheet-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer shrink-0" aria-label="סגירה">${ICONS.close}</button>
+              </div>
+              <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-sm">
+                    <span class="font-bold">${doneCount === TEST_PREP_STEPS.length ? 'הכול מוכן למכון הרישוי!' : 'התקדמות בדיקות'}</span>
+                    <span class="font-bold tabular-nums">${doneCount}/${TEST_PREP_STEPS.length} (${pct}%)</span>
+                  </div>
+                  <div class="w-full h-2.5 rounded-full bg-[var(--secondary)] overflow-hidden">
+                    <div class="h-full rounded-full transition-all" style="width: ${pct}%; background: ${pct === 100 ? 'var(--success)' : 'var(--primary)'};"></div>
+                  </div>
+                </div>
+
+                <div class="rounded-2xl border border-[var(--border)] bg-[var(--background)] divide-y divide-[var(--card-border)]">
+                  ${TEST_PREP_STEPS.map(s => {
+                    const done = Boolean(v.testPrepChecked[s.id]);
+                    return `
+                      <label class="flex items-center gap-3 px-3.5 py-3 min-h-[48px] cursor-pointer">
+                        <input type="checkbox" data-tp-step="${s.id}" ${done ? 'checked' : ''} class="w-5 h-5 accent-[var(--primary)] shrink-0 cursor-pointer" />
+                        <span class="text-sm leading-snug ${done ? 'line-through text-[var(--muted-foreground)]' : ''}">${escapeHtml(s.text)}</span>
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="tp-goto-docs" class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                    ${ICONS.fileText} <span>פתיחת מסמכים</span>
+                  </button>
+                  <button type="button" id="tp-goto-gas" class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                    ${ICONS.gauge} <span>לחץ אוויר בצמיגים</span>
+                  </button>
+                </div>
+
+                <button type="button" id="tp-reset-btn" class="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] text-sm font-medium text-[var(--muted-foreground)] cursor-pointer hover:opacity-85">
+                  ${ICONS.rotate} <span>איפוס סימונים</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('tp-sheet-backdrop').addEventListener('click', (e) => { if (e.target.id === 'tp-sheet-backdrop') { closeModal(); render(); } });
+        document.getElementById('tp-sheet-close').addEventListener('click', () => { closeModal(); render(); });
+        root.querySelectorAll('[data-tp-step]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            v.testPrepChecked[cb.getAttribute('data-tp-step')] = cb.checked;
+            saveState();
+            drawTestPrep();
+          });
+        });
+        document.getElementById('tp-goto-docs').addEventListener('click', () => {
+          closeModal();
+          ui.activeTab = 'dashboard';
+          render();
+          setTimeout(() => {
+            const el = document.getElementById('doc-wallet-section');
+            if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 80);
+        });
+        document.getElementById('tp-goto-gas').addEventListener('click', () => {
+          closeModal();
+          showGasStationSheet();
+        });
+        document.getElementById('tp-reset-btn').addEventListener('click', () => {
+          v.testPrepChecked = {};
+          saveState();
+          showToast('סימוני הטסט אופסו', 'info');
+          drawTestPrep();
+        });
+      }
+
+      drawTestPrep();
+    }
+
+    /**
+     * Consumable Item Editor Modal (Tires, Battery, Wipers, Timing Belt)
+     */
+    function showConsumableModal(key) {
+      const slot = CONSUMABLE_SLOTS.find(s => s.key === key);
+      if (!slot) return;
+      const v = getActiveVehicle();
+      if (!v.consumables) v.consumables = createEmptyConsumables();
+      const item = Object.assign({
+        lastDate: '', lastKm: '', intervalMonths: slot.defaultMonths,
+        intervalKm: slot.defaultKm, warrantyUntil: '', brand: '', notes: ''
+      }, v.consumables[key] || {});
+
+      let isDirty = false;
+      const root = document.getElementById('modal-root');
+
+      root.innerHTML = `
+        <div class="${modalBackdropClass()}" id="cons-backdrop">
+          <div class="${modalSheetClass('sm:max-w-md')} pb-safe" role="dialog" aria-modal="true">
+            ${sheetHandle()}
+            <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2 shrink-0">
+              <div class="min-w-0">
+                <h3 class="text-base font-bold truncate">עדכון ${escapeHtml(slot.label)}</h3>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(v.nickname)}${v.currentKm ? ` · ק"מ נוכחי: ${formatNumber(v.currentKm)}` : ''}</p>
+              </div>
+              <button type="button" id="cons-close" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-[var(--secondary)] cursor-pointer shrink-0" aria-label="סגירה">${ICONS.close}</button>
+            </div>
+            <form id="cons-form" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label class="space-y-1 block">
+                  <span class="text-[var(--muted-foreground)] font-medium">תאריך החלפה אחרון</span>
+                  <input name="lastDate" type="date" value="${escapeHtml(item.lastDate || '')}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                </label>
+                <label class="space-y-1 block">
+                  <span class="text-[var(--muted-foreground)] font-medium">ק"מ בהחלפה</span>
+                  <input name="lastKm" type="number" inputmode="numeric" min="0" value="${escapeHtml(item.lastKm || '')}" placeholder="${v.currentKm || '75000'}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
+                </label>
+                <label class="space-y-1 block">
+                  <span class="text-[var(--muted-foreground)] font-medium">מרווח מומלץ (חודשים)</span>
+                  <input name="intervalMonths" type="number" inputmode="numeric" min="0" value="${escapeHtml(item.intervalMonths ?? slot.defaultMonths)}" placeholder="${slot.defaultMonths}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
+                </label>
+                <label class="space-y-1 block">
+                  <span class="text-[var(--muted-foreground)] font-medium">מרווח מומלץ (ק"מ)</span>
+                  <input name="intervalKm" type="number" inputmode="numeric" min="0" value="${escapeHtml(item.intervalKm ?? slot.defaultKm)}" placeholder="${slot.defaultKm || '0'}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs tabular-nums" />
+                </label>
+                <label class="space-y-1 block sm:col-span-2">
+                  <span class="text-[var(--muted-foreground)] font-medium">אחריות עד תאריך (אופציונלי)</span>
+                  <input name="warrantyUntil" type="date" value="${escapeHtml(item.warrantyUntil || '')}" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                </label>
+                <label class="space-y-1 block sm:col-span-2">
+                  <span class="text-[var(--muted-foreground)] font-medium">מותג / דגם</span>
+                  <input name="brand" type="text" value="${escapeHtml(item.brand || '')}" placeholder="למשל: Michelin, Varta 60Ah, Bosch..." class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                </label>
+              </div>
+              <label class="space-y-1 block text-xs">
+                <span class="text-[var(--muted-foreground)] font-medium">הערות</span>
+                <textarea name="notes" rows="2" placeholder="היכן הוחלף, פרטים נוספים..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs">${escapeHtml(item.notes || '')}</textarea>
+              </label>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" id="cons-clear" class="min-h-[44px] px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85" style="color: var(--error);">ניקוי</button>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="cons-cancel" class="min-h-[44px] px-4 py-2 rounded-xl border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">ביטול</button>
+                  <button type="submit" class="min-h-[44px] px-5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer hover:opacity-90">שמירה</button>
+                </div>
+              </div>
+            </form>
+            <div id="cons-unsaved-overlay" class="hidden absolute inset-0 z-20 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div class="w-full max-w-xs rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3 shadow-2xl">
+                <h4 class="text-sm font-bold">האם לשמור שינויים?</h4>
+                <p class="text-xs text-[var(--muted-foreground)]">בוצעו שינויים בפרטי ${escapeHtml(slot.label)} שטרם נשמרו.</p>
+                <div class="flex flex-col gap-1.5">
+                  <button type="button" id="cons-unsaved-save" class="min-h-[42px] w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold cursor-pointer">שמירה ויציאה</button>
+                  <button type="button" id="cons-unsaved-discard" class="min-h-[42px] w-full rounded-xl border border-[var(--border)] text-xs font-semibold cursor-pointer" style="color: var(--error);">יציאה ללא שמירה</button>
+                  <button type="button" id="cons-unsaved-stay" class="min-h-[40px] w-full rounded-xl text-xs font-medium text-[var(--muted-foreground)] cursor-pointer">המשך עריכה</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const form = document.getElementById('cons-form');
+      const saveCons = () => {
+        const fd = new FormData(form);
+        v.consumables[key] = {
+          lastDate: String(fd.get('lastDate') || ''),
+          lastKm: fd.get('lastKm') ? Number(fd.get('lastKm')) : '',
+          intervalMonths: fd.get('intervalMonths') ? Number(fd.get('intervalMonths')) : 0,
+          intervalKm: fd.get('intervalKm') ? Number(fd.get('intervalKm')) : 0,
+          warrantyUntil: String(fd.get('warrantyUntil') || ''),
+          brand: String(fd.get('brand') || '').trim(),
+          notes: String(fd.get('notes') || '').trim()
+        };
+        isDirty = false;
+        saveState();
+        closeModal();
+        showToast(`${slot.label} עודכנו בהצלחה`, 'success');
+        render();
+        return true;
+      };
+
+      const attemptClose = () => {
+        if (!isDirty) { closeModal(); return; }
+        const ov = document.getElementById('cons-unsaved-overlay');
+        if (ov) ov.classList.remove('hidden');
+      };
+      ui.modalGuardFn = attemptClose;
+
+      form.addEventListener('input', () => { isDirty = true; });
+      form.addEventListener('change', () => { isDirty = true; });
+      form.addEventListener('submit', (e) => { e.preventDefault(); saveCons(); });
+
+      document.getElementById('cons-backdrop').addEventListener('click', (e) => { if (e.target.id === 'cons-backdrop') attemptClose(); });
+      document.getElementById('cons-close').addEventListener('click', attemptClose);
+      document.getElementById('cons-cancel').addEventListener('click', attemptClose);
+      document.getElementById('cons-clear').addEventListener('click', () => {
+        v.consumables[key] = { lastDate: '', lastKm: '', intervalMonths: slot.defaultMonths, intervalKm: slot.defaultKm, warrantyUntil: '', brand: '', notes: '' };
+        isDirty = false;
+        saveState();
+        closeModal();
+        showToast(`נתוני ${slot.label} נוקו`, 'info');
+        render();
+      });
+      document.getElementById('cons-unsaved-save').addEventListener('click', saveCons);
+      document.getElementById('cons-unsaved-discard').addEventListener('click', () => { isDirty = false; closeModal(); });
+      document.getElementById('cons-unsaved-stay').addEventListener('click', () => {
+        const ov = document.getElementById('cons-unsaved-overlay');
+        if (ov) ov.classList.add('hidden');
+      });
     }
 
     /**
@@ -2223,6 +2850,9 @@
       const curYear = String(new Date().getFullYear());
       const yearMaintCost = v.maintenance.filter(m => (m.date || '').startsWith(curYear)).reduce((sum, m) => sum + (Number(m.cost) || 0), 0);
       const docsSavedCount = DOCUMENT_SLOTS.filter(s => Boolean(v.documents?.[s.key])).length;
+      const backupStatus = getBackupStatus();
+      const testPrepDone = TEST_PREP_STEPS.filter(s => Boolean(v.testPrepChecked?.[s.id])).length;
+      const accPhotosCount = Array.isArray(v.accidentKit?.photoIds) ? v.accidentKit.photoIds.length : 0;
 
       // Accessible 2x2 deadline card with readable text and clear urgency indicator
       const deadlineCard = ({ title, urg, primary, secondary, icsDate, icsTitle }) => {
@@ -2261,6 +2891,19 @@
               <div class="flex items-center gap-3">
                 <button data-action="clear-all-data" class="font-bold text-[var(--primary)] hover:underline cursor-pointer py-1">התחלה עם הרכב שלי</button>
                 <button data-action="dismiss-sample-banner" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer py-1">הסתרה</button>
+              </div>
+            </div>
+          ` : ''}
+
+          ${backupStatus.shouldNudge ? `
+            <div class="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm" style="background: color-mix(in srgb, var(--warning) 10%, var(--card)); border-color: color-mix(in srgb, var(--warning) 35%, var(--border));">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="status-dot shrink-0" style="background: var(--warning);"></span>
+                <span class="font-medium truncate">${escapeHtml(backupStatus.label)} — כדאי לשמור גיבוי</span>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <button data-action="share-backup" class="font-bold text-[var(--primary)] hover:underline cursor-pointer py-1">גיבוי עכשיו</button>
+                <button data-action="dismiss-backup-nudge" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer py-1">אחר כך</button>
               </div>
             </div>
           ` : ''}
@@ -2353,6 +2996,18 @@
 
               <button data-action="scroll-docs" class="min-h-[60px] rounded-xl border border-[var(--border)] bg-[var(--background)] flex flex-col items-center justify-center gap-1.5 px-1 py-2 text-xs font-semibold cursor-pointer hover:opacity-85 transition">
                 <span style="color: var(--accent-secondary, var(--primary));">${ICONS.fileText}</span><span>מסמכים${docsSavedCount > 0 ? ` (${docsSavedCount})` : ''}</span>
+              </button>
+            </div>
+
+            <!-- Offline Road-Readiness Quick Strip -->
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-action="open-accident-sheet" class="min-h-[48px] rounded-xl border bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition" style="border-color: color-mix(in srgb, var(--error) 30%, var(--border)); color: var(--error);">
+                ${ICONS.shield}
+                <span class="truncate">מה לעשות בתאונה${accPhotosCount > 0 ? ` (${accPhotosCount})` : ''}</span>
+              </button>
+              <button type="button" data-action="open-test-prep" class="min-h-[48px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition">
+                <span class="text-[var(--primary)]">${ICONS.checkBadge}</span>
+                <span class="truncate">צ'קליסט לפני טסט${testPrepDone > 0 ? ` (${testPrepDone}/${TEST_PREP_STEPS.length})` : ''}</span>
               </button>
             </div>
           </section>
@@ -2459,8 +3114,8 @@
             </div>
           </div>
 
-          <!-- Pinned Garage & Emergency -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <!-- Pinned Garage, Insurance & Emergency -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
             <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4">
               ${ui.editingGarage ? `
                 <form id="garage-form" class="space-y-3">
@@ -2504,6 +3159,52 @@
             </section>
 
             <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4">
+              ${ui.editingInsurance ? `
+                <form id="insurance-form" class="space-y-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold">עריכת ביטוח וסוכן</span>
+                    <button type="button" data-action="cancel-edit-insurance" class="text-xs text-[var(--muted-foreground)] py-1 px-2 cursor-pointer">ביטול</button>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <label class="space-y-1 block">
+                      <span class="text-[var(--muted-foreground)]">חברת ביטוח</span>
+                      <input name="company" value="${escapeHtml(v.insuranceContact?.company || '')}" placeholder="הראל / הפניקס / מגדל" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                    </label>
+                    <label class="space-y-1 block">
+                      <span class="text-[var(--muted-foreground)]">שם הסוכן / נציג</span>
+                      <input name="agentName" value="${escapeHtml(v.insuranceContact?.agentName || '')}" placeholder="דנה לוי" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                    </label>
+                    <label class="space-y-1 block">
+                      <span class="text-[var(--muted-foreground)]">מספר פוליסה</span>
+                      <input name="policyNumber" dir="ltr" value="${escapeHtml(v.insuranceContact?.policyNumber || '')}" placeholder="IL-123456" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-right tabular-nums" />
+                    </label>
+                    <label class="space-y-1 block">
+                      <span class="text-[var(--muted-foreground)]">טלפון לחיוג</span>
+                      <input name="phone" type="tel" inputmode="tel" dir="ltr" value="${escapeHtml(v.insuranceContact?.phone || '')}" placeholder="03-654-3210" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-right tabular-nums" />
+                    </label>
+                  </div>
+                  <div class="flex justify-end"><button type="submit" class="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">שמירה</button></div>
+                </form>
+              ` : `
+                <div class="flex items-center justify-between gap-3">
+                  <div class="space-y-1 min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-semibold px-2 py-0.5 rounded-md" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 16%, transparent); color: var(--accent-secondary, var(--primary));">ביטוח וסוכן</span>
+                      <button data-action="start-edit-insurance" class="inline-flex items-center gap-1 text-xs text-[var(--link)] py-1 cursor-pointer">עריכה</button>
+                    </div>
+                    <div class="text-sm sm:text-base font-bold truncate">${escapeHtml(v.insuranceContact?.company || v.insuranceContact?.agentName || 'לא הוגדרו פרטי ביטוח')}</div>
+                    <div class="text-xs text-[var(--muted-foreground)] truncate">
+                      ${[v.insuranceContact?.agentName, v.insuranceContact?.policyNumber ? `פוליסה ${v.insuranceContact.policyNumber}` : '', v.insuranceContact?.phone || ''].filter(Boolean).join(' · ') || 'ניתן להוסיף חברה, פוליסה וטלפון'}
+                    </div>
+                  </div>
+                  ${v.insuranceContact?.phone ? `
+                    <a href="tel:${escapeHtml(v.insuranceContact.phone.replace(/\s+/g, ''))}" class="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 hover:opacity-90" style="background: var(--primary); color: var(--primary-foreground);">${ICONS.phone} <span>חיוג</span></a>
+                  ` : `<button data-action="start-edit-insurance" class="min-h-[44px] px-3.5 py-2 rounded-xl border border-[var(--border)] text-xs font-medium shrink-0 cursor-pointer">הגדרה</button>`}
+                </div>
+              `}
+            </section>
+
+            <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4">
               ${ui.editingEmergency ? `
                 <form id="emergency-form" class="space-y-3">
                   <div class="flex items-center justify-between">
@@ -2512,8 +3213,8 @@
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <label class="space-y-1 block">
-                      <span class="text-[var(--muted-foreground)]">שירות / חברת ביטוח</span>
-                      <input name="label" value="${escapeHtml(v.emergency.label)}" placeholder="שגריר / סוכן ביטוח" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
+                      <span class="text-[var(--muted-foreground)]">שירות דרך / גרר</span>
+                      <input name="label" value="${escapeHtml(v.emergency.label)}" placeholder="שגריר / ממסי" class="w-full min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" />
                     </label>
                     <label class="space-y-1 block">
                       <span class="text-[var(--muted-foreground)]">טלפון לחיוג</span>
@@ -2539,6 +3240,48 @@
               `}
             </section>
           </div>
+
+          <!-- Consumables Tracker (Tires, Battery, Wipers, Timing Belt) -->
+          <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-bold">חלקים מתכלים ואחריות</h2>
+              <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">מעקב החלפה ואחריות לצמיגים, מצבר, מגבים וטיימינג</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              ${CONSUMABLE_SLOTS.map(slot => {
+                const item = v.consumables?.[slot.key] || {};
+                const urg = getConsumableUrgency(item, v.currentKm);
+                const barColor = urg.level === 'error' ? 'var(--error)' : urg.level === 'warning' ? 'var(--warning)' : urg.level === 'success' ? 'var(--success)' : 'var(--border)';
+                const wDays = item.warrantyUntil ? diffDaysFromToday(item.warrantyUntil) : null;
+                return `
+                  <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 flex flex-col justify-between gap-2.5">
+                    <div class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-1.5">
+                        <span class="text-sm font-bold truncate">${escapeHtml(slot.label)}</span>
+                        ${renderStatusBadge(urg.level, urg.badge)}
+                      </div>
+                      <div class="text-sm font-bold tabular-nums leading-snug truncate">${escapeHtml(urg.primary)}</div>
+                      <div class="text-xs text-[var(--muted-foreground)] truncate">${escapeHtml(urg.secondary)}</div>
+                      ${item.brand ? `<div class="text-xs font-medium truncate">${escapeHtml(item.brand)}</div>` : ''}
+                      ${wDays !== null ? `
+                        <div class="text-xs font-semibold tabular-nums" style="color: ${wDays >= 0 ? 'var(--success)' : 'var(--muted-foreground)'};">
+                          ${wDays >= 0 ? `באחריות עד ${formatDateHE(item.warrantyUntil)}` : `אחריות הסתיימה (${formatDateHE(item.warrantyUntil)})`}
+                        </div>
+                      ` : ''}
+                    </div>
+                    <div class="space-y-2 pt-1">
+                      <div class="w-full h-1.5 rounded-full bg-[var(--secondary)] overflow-hidden">
+                        <div class="h-full rounded-full transition-all" style="width: ${urg.pct}%; background: ${barColor};"></div>
+                      </div>
+                      <button type="button" data-action="edit-consumable" data-key="${slot.key}" class="w-full min-h-[38px] rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-semibold text-[var(--link)] hover:opacity-85 cursor-pointer">
+                        ${item.lastDate || item.lastKm ? 'עדכון / עריכה' : 'הוספת תיעוד'}
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
 
           <!-- Add / Edit Maintenance Form -->
           ${ui.maintFormOpen ? `
@@ -2938,10 +3681,23 @@
 
           <!-- 6. Backup, Share Backup & Reset -->
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
-            <div>
-              <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
-              <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים והקבלות (תמונות ו-PDF) והרשימות</p>
-            </div>
+            ${(() => {
+              const bs = getBackupStatus();
+              const bsColor = bs.level === 'success' ? 'var(--success)' : 'var(--warning)';
+              return `
+                <div class="space-y-2">
+                  <div>
+                    <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
+                    <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים והקבלות (תמונות ו-PDF) והרשימות</p>
+                  </div>
+                  <div class="inline-flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm" style="background: color-mix(in srgb, ${bsColor} 10%, var(--background)); border-color: color-mix(in srgb, ${bsColor} 32%, var(--border));">
+                    <span class="status-dot shrink-0" style="background: ${bsColor};"></span>
+                    <span class="font-bold">${escapeHtml(bs.label)}</span>
+                    <span class="text-[var(--muted-foreground)]">· ${escapeHtml(bs.detail)}</span>
+                  </div>
+                </div>
+              `;
+            })()}
             <div class="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 pt-1">
               <button type="button" data-action="share-backup" class="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-semibold cursor-pointer hover:opacity-90">
                 ${ICONS.share} <span>שיתוף / שמירת גיבוי</span>
@@ -3616,6 +4372,28 @@
         garageForm.addEventListener('submit', (e) => { e.preventDefault(); saveGarage(); });
       }
 
+      const insForm = document.getElementById('insurance-form');
+      if (insForm) {
+        trackFormDirty(insForm, 'insurance');
+        const saveInsurance = () => {
+          const fd = new FormData(insForm);
+          getActiveVehicle().insuranceContact = {
+            company: String(fd.get('company') || '').trim(),
+            agentName: String(fd.get('agentName') || '').trim(),
+            policyNumber: String(fd.get('policyNumber') || '').trim(),
+            phone: String(fd.get('phone') || '').trim()
+          };
+          ui.dirtyForms.delete('insurance');
+          ui.editingInsurance = false;
+          saveState();
+          showToast('פרטי הביטוח נשמרו', 'success');
+          render();
+          return true;
+        };
+        ui.activeFormSavers.insurance = saveInsurance;
+        insForm.addEventListener('submit', (e) => { e.preventDefault(); saveInsurance(); });
+      }
+
       const emergForm = document.getElementById('emergency-form');
       if (emergForm) {
         trackFormDirty(emergForm, 'emergency');
@@ -3729,6 +4507,7 @@
                 if (typeof dataUrl === 'string' && (dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:application/pdf'))) await PhotoDB.save(pid, dataUrl);
               }
             }
+            if (!statePayload.lastBackupAt) statePayload.lastBackupAt = todayISO();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(statePayload));
             ui.settingsDraft = null; clearInlineEdits();
             appState = loadState(); showToast('הגיבוי שוחזר בהצלחה!', 'success'); render();
@@ -3864,6 +4643,9 @@
           break;
         }
         case 'dismiss-sample-banner': appState.sampleBannerDismissed = true; saveState(); render(); break;
+        case 'dismiss-backup-nudge': appState.backupNudgeDismissedAt = todayISO(); saveState(); render(); break;
+        case 'open-accident-sheet': showAccidentSheet(); break;
+        case 'open-test-prep': showTestPrepSheet(); break;
         case 'toggle-vehicle-menu': e.stopPropagation(); ui.vehicleMenuOpen = !ui.vehicleMenuOpen; render(); break;
         case 'open-vehicle-sheet': showVehicleSwitcherSheet(); break;
         case 'open-gas-sheet': showGasStationSheet(); break;
@@ -3965,6 +4747,11 @@
         case 'cancel-edit-garage':
           guardUnsavedChanges(() => { clearInlineEdits('garage'); render(); }, 'garage');
           break;
+        case 'start-edit-insurance': ui.editingInsurance = true; render(); break;
+        case 'cancel-edit-insurance':
+          guardUnsavedChanges(() => { clearInlineEdits('insurance'); render(); }, 'insurance');
+          break;
+        case 'edit-consumable': showConsumableModal(btn.getAttribute('data-key')); break;
         case 'start-edit-emergency': ui.editingEmergency = true; render(); break;
         case 'cancel-edit-emergency':
           guardUnsavedChanges(() => { clearInlineEdits('emergency'); render(); }, 'emergency');
@@ -4109,6 +4896,10 @@
           const jsonStr = JSON.stringify(payload, null, 2);
           const file = typeof File !== 'undefined' ? new File([jsonStr], filename, { type: 'application/json' }) : new Blob([jsonStr], { type: 'application/json' });
           await shareContent({ title: 'גיבוי Carlendar', text: `קובץ גיבוי Carlendar (${formatDateHE(todayISO())})`, file, fallbackDownloadName: filename });
+          appState.lastBackupAt = todayISO();
+          appState.backupNudgeDismissedAt = '';
+          saveState();
+          render();
           break;
         }
         case 'clear-all-data':

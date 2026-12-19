@@ -1,4 +1,4 @@
-const CACHE_NAME = 'carlendar-v9';
+const CACHE_NAME = 'carlendar-v10';
 const APP_SHELL = [
   './',
   './index.html',
