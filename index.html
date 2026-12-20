@@ -112,6 +112,9 @@
     }
 
     /* Prevent iOS Safari auto-zoom on form fields (< 16px triggers zoom) */
+    html, body, #app { max-width: 100%; overflow-x: clip; }
+    label:has(> input.sr-only) { position: relative; overflow: hidden; }
+    input.sr-only { top: 0; inset-inline-start: 0; margin: 0; }
     @media (max-width: 639px) {
       input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
       select, textarea {
@@ -1310,11 +1313,11 @@
     function modalBackdropClass(centerInLightbox = false) {
       return centerInLightbox
         ? 'fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4'
-        : 'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 overflow-y-auto';
+        : 'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4';
     }
 
     function modalSheetClass(desktopMaxW = 'sm:max-w-md') {
-      return `w-full ${desktopMaxW} rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border-t sm:border border-[var(--border)] shadow-2xl overflow-hidden sheet-enter`;
+      return `relative w-full ${desktopMaxW} max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[var(--card)] border-t sm:border border-[var(--border)] shadow-2xl overflow-hidden sheet-enter`;
     }
 
     function sheetHandle() {
@@ -1617,15 +1620,15 @@
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="text-sm font-bold">תיעוד וקבצים (${photoIds.length})</span>
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                      <label class="relative overflow-hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                         ${ICONS.camera} <span>צילום</span>
                         <input id="acc-photo-cam" type="file" accept="image/*" capture="environment" class="sr-only" />
                       </label>
-                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                      <label class="relative overflow-hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                         ${ICONS.image} <span>גלריה</span>
                         <input id="acc-photo-gal" type="file" accept="image/*" multiple class="sr-only" />
                       </label>
-                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                      <label class="relative overflow-hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                         <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
                         <input id="acc-photo-pdf" type="file" accept="application/pdf,.pdf,application/x-pdf" multiple class="sr-only" />
                       </label>
@@ -1983,15 +1986,15 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-xs font-semibold">קבלה / תעודת אחריות</span>
                   <div class="flex items-center gap-1.5">
-                    <label class="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                    <label class="relative overflow-hidden min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                       ${ICONS.camera} <span>צילום</span>
                       <input id="cons-receipt-cam" type="file" accept="image/*" capture="environment" class="sr-only" />
                     </label>
-                    <label class="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                    <label class="relative overflow-hidden min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                       ${ICONS.image} <span>גלריה</span>
                       <input id="cons-receipt-gal" type="file" accept="image/*" class="sr-only" />
                     </label>
-                    <label class="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                    <label class="relative overflow-hidden min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                       <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
                       <input id="cons-receipt-pdf" type="file" accept="application/pdf,.pdf,application/x-pdf" class="sr-only" />
                     </label>
@@ -2157,7 +2160,7 @@
               </label>
 
               ${includePdf ? `
-                <label class="w-full min-h-[54px] px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] flex items-center gap-3 cursor-pointer hover:opacity-85 transition">
+                <label class="relative overflow-hidden w-full min-h-[54px] px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] flex items-center gap-3 cursor-pointer hover:opacity-85 transition">
                   <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error);">${ICONS.fileText}</span>
                   <div class="min-w-0 flex-1 text-right">
                     <div class="text-sm font-bold">קובץ PDF</div>
@@ -3180,12 +3183,12 @@
 
             <!-- Offline Road-Readiness Quick Strip -->
             <div class="grid grid-cols-2 gap-2">
-              <button type="button" data-action="open-accident-sheet" class="min-h-[48px] rounded-xl border bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition" style="border-color: color-mix(in srgb, var(--error) 30%, var(--border)); color: var(--error);">
-                ${ICONS.shield}
+              <button type="button" data-action="open-accident-sheet" class="min-w-0 min-h-[48px] rounded-xl border bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition" style="border-color: color-mix(in srgb, var(--error) 30%, var(--border)); color: var(--error);">
+                <span class="shrink-0">${ICONS.shield}</span>
                 <span class="truncate">מה לעשות בתאונה${accPhotosCount > 0 ? ` (${accPhotosCount})` : ''}</span>
               </button>
-              <button type="button" data-action="open-test-prep" class="min-h-[48px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition">
-                <span class="text-[var(--primary)]">${ICONS.checkBadge}</span>
+              <button type="button" data-action="open-test-prep" class="min-w-0 min-h-[48px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer hover:opacity-85 transition">
+                <span class="text-[var(--primary)] shrink-0">${ICONS.checkBadge}</span>
                 <span class="truncate">צ'קליסט לפני טסט${testPrepDone > 0 ? ` (${testPrepDone}/${TEST_PREP_STEPS.length})` : ''}</span>
               </button>
             </div>
@@ -3244,7 +3247,7 @@
                         <button type="button" data-action="pick-doc-image" data-doc-key="${slot.key}" class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
                           ${ICONS.image} <span>תמונה</span>
                         </button>
-                        <label class="min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+                        <label class="relative overflow-hidden min-h-[60px] rounded-lg border border-dashed border-[var(--border)] bg-[var(--card)] flex flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
                           <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
                           <input type="file" accept="application/pdf,.pdf,application/x-pdf" data-doc-pdf-upload="${slot.key}" class="sr-only" />
                         </label>
@@ -3487,7 +3490,7 @@
                       <button type="button" data-action="pick-maint-image" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                         ${ICONS.image} <span>תמונה</span>
                       </button>
-                      <label class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
+                      <label class="relative overflow-hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold cursor-pointer hover:opacity-85">
                         <span style="color: var(--error);">${ICONS.fileText}</span> <span>PDF</span>
                         <input id="maint-pdf-input" type="file" accept="application/pdf,.pdf,application/x-pdf" class="sr-only" />
                       </label>
