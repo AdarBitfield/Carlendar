@@ -462,13 +462,28 @@
             const rawTest = String(rec.tokef_dt || '').slice(0, 10);
             const testDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTest) ? rawTest : '';
             const tire = formatTireSize(rec.zmig_kidmi || rec.zmig_ahori || '');
+            let lastTestKm = null;
+            if (!res.isMoto) {
+              try {
+                const kmFilters = encodeURIComponent(JSON.stringify({ mispar_rechev: Number(digits) }));
+                const kmUrl = `https://data.gov.il/api/3/action/datastore_search?resource_id=56063a99-8a3e-4ff4-912e-5966c0279bad&filters=${kmFilters}&limit=1`;
+                const kmResp = await fetch(kmUrl, { method: 'GET' });
+                if (kmResp.ok) {
+                  const kmJson = await kmResp.json();
+                  const kmRec = kmJson?.result?.records?.[0];
+                  const parsedKm = Number(kmRec?.kilometer_test_aharon);
+                  if (Number.isFinite(parsedKm) && parsedKm > 0) lastTestKm = parsedKm;
+                }
+              } catch {}
+            }
             return {
               makeModel,
               year: Number(rec.shnat_yitzur) || '',
               tireSize: tire,
               testDate,
               fuelType: mapGovFuelType(rec.sug_delek_nm),
-              shape: res.isMoto ? 'moto' : null
+              shape: res.isMoto ? 'moto' : null,
+              lastTestKm
             };
           }
         } catch {
@@ -2756,8 +2771,20 @@
               if (found.testDate) draft.testDate = found.testDate;
               if (found.fuelType) draft.fuelType = found.fuelType;
               if (found.shape) draft.shape = found.shape;
+              let kmUpdated = false;
+              const existingKm = Number(draft.currentKm) || 0;
+              if (found.lastTestKm && found.lastTestKm > existingKm) {
+                draft.currentKm = found.lastTestKm;
+                kmUpdated = true;
+              }
               if (!draft.nickname.trim() && found.makeModel) draft.nickname = found.makeModel;
-              showToast('פרטי הרכב נשלפו ממאגר משרד התחבורה!', 'success');
+              if (kmUpdated) {
+                showToast(`פרטי הרכב והקילומטראז' מהטסט האחרון (${formatNumber(found.lastTestKm)} ק"מ) נשלפו!`, 'success');
+              } else if (found.lastTestKm) {
+                showToast('פרטי הרכב נשלפו (הקילומטראז\' שהוזן גבוה מהטסט האחרון ולכן לא שונה)', 'success');
+              } else {
+                showToast('פרטי הרכב נשלפו (לא נמצא קילומטראז\' במאגר — ניתן להזין ידנית)', 'success');
+              }
             } catch (err) { showToast(err.message || 'שגיאה בשליפת נתונים', 'warning'); }
             finally { draft.lookupLoading = false; drawEditor(); }
           });
