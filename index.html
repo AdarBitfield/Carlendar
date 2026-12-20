@@ -3009,6 +3009,24 @@
     // =========================================================================
     // 8. SCREEN RENDERERS (MOBILE-FIRST LAYOUT!)
     // =========================================================================
+    function renderSampleModeBanner() {
+      if (!appState.isSampleMode) return '';
+      return `
+        <section id="sample-mode-banner" class="rounded-2xl border-2 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 10%, var(--card)); border-color: color-mix(in srgb, var(--accent-secondary, var(--primary)) 45%, var(--border));">
+          <div class="space-y-0.5 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="status-dot shrink-0" style="background: var(--accent-secondary, var(--primary));"></span>
+              <span class="text-sm sm:text-base font-bold">מוצגים כרגע נתוני דוגמה</span>
+            </div>
+            <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">למעבר לרכב שלך, לחיצה על הכפתור תמחק את נתוני הדוגמה לתמיד ותפתח הזנה נקייה.</p>
+          </div>
+          <button type="button" data-action="clear-all-data" class="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold shrink-0 cursor-pointer hover:opacity-90 transition shadow-xs" style="background: var(--error); color: #ffffff;">
+            ${ICONS.trash} <span>מחיקת נתוני הדוגמה והתחלה מאפס</span>
+          </button>
+        </section>
+      `;
+    }
+
     function renderDashboard() {
       const v = getActiveVehicle();
       const testUrg = getDateUrgency(v.deadlines.testDate);
@@ -3054,15 +3072,7 @@
 
       return `
         <div class="space-y-4 sm:space-y-6 fade-in">
-          ${appState.isSampleMode && !appState.sampleBannerDismissed ? `
-            <div class="rounded-2xl border border-[var(--border)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 10%, var(--card));">
-              <span>מוצגים נתוני דוגמה להתרשמות.</span>
-              <div class="flex items-center gap-3">
-                <button data-action="clear-all-data" class="font-bold text-[var(--primary)] hover:underline cursor-pointer py-1">התחלה עם הרכב שלי</button>
-                <button data-action="dismiss-sample-banner" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer py-1">הסתרה</button>
-              </div>
-            </div>
-          ` : ''}
+          ${renderSampleModeBanner()}
 
           ${backupStatus.shouldNudge ? `
             <div class="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm" style="background: color-mix(in srgb, var(--warning) 10%, var(--card)); border-color: color-mix(in srgb, var(--warning) 35%, var(--border));">
@@ -3673,6 +3683,8 @@
             ${dirty ? `<span class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full" style="background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning);"><span class="status-dot" style="background: var(--warning);"></span>שינויים ממתינים לשמירה</span>` : ''}
           </div>
 
+          ${renderSampleModeBanner()}
+
           <!-- 1. My Vehicles Management (Top Priority) -->
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -3861,7 +3873,7 @@
               return `
                 <div class="space-y-2">
                   <div>
-                    <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ונתוני דוגמה</h2>
+                    <h2 class="text-base sm:text-lg font-bold">גיבוי, שחזור ואיפוס</h2>
                     <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">הגיבוי כולל את כל הרכבים, ההיסטוריה, המסמכים, הקבלות והרשימות</p>
                   </div>
                   <div class="inline-flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm" style="background: color-mix(in srgb, ${bsColor} 10%, var(--background)); border-color: color-mix(in srgb, ${bsColor} 32%, var(--border));">
@@ -3882,9 +3894,6 @@
               </label>
               <button type="button" data-action="clear-all-data" class="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border)] text-sm font-semibold cursor-pointer hover:opacity-85" style="color: var(--error);">
                 ${ICONS.trash} <span>ניקוי והתחלה מאפס</span>
-              </button>
-              <button type="button" data-action="restore-sample" class="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border)] text-sm font-medium text-[var(--muted-foreground)] cursor-pointer">
-                ${ICONS.rotate} <span>טעינת נתוני דוגמה</span>
               </button>
             </div>
           </section>
@@ -4828,7 +4837,6 @@
           });
           break;
         }
-        case 'dismiss-sample-banner': appState.sampleBannerDismissed = true; saveState(); render(); break;
         case 'dismiss-backup-nudge': appState.backupNudgeDismissedAt = todayISO(); saveState(); render(); break;
         case 'open-accident-sheet': showAccidentSheet(); break;
         case 'open-test-prep': showTestPrepSheet(); break;
@@ -5088,32 +5096,25 @@
           render();
           break;
         }
-        case 'clear-all-data':
+        case 'clear-all-data': {
+          const isSample = Boolean(appState.isSampleMode);
           showConfirmModal({
-            title: 'ניקוי נתוני דוגמה והתחלה מאפס', message: 'פעולה זו תנקה את כל רשומות הדוגמה והתמונות ותפתח הזנה נקייה לרכב שלך. להמשיך?',
-            confirmLabel: 'ניקוי והתחלה מאפס', danger: true,
+            title: isSample ? 'מחיקת נתוני הדוגמה והתחלה מאפס' : 'ניקוי כל הנתונים והתחלה מאפס',
+            message: isSample
+              ? 'פעולה זו תמחק לתמיד את נתוני הדוגמה ותפתח הזנה נקייה לרכב שלך. לא ניתן להחזיר את נתוני הדוגמה לאחר המחיקה.'
+              : 'פעולה זו תמחק את כל הרכבים, הטיפולים, המסמכים והתמונות השמורים במכשיר ותתחיל מאפס. מומלץ לגבות לפני המחיקה.',
+            confirmLabel: isSample ? 'מחיקת נתוני הדוגמה' : 'ניקוי והתחלה מאפס',
+            danger: true,
             onConfirm: async () => {
               await PhotoDB.clearAll();
               const blank = createEmptyVehicle('הרכב שלי');
               ui.settingsDraft = null; clearInlineEdits();
-              appState = { schemaVersion: CURRENT_SCHEMA_VERSION, isSampleMode: false, sampleBannerDismissed: true, activeVehicleId: blank.id, modules: { ...appState.modules }, preferences: { ...appState.preferences }, vehicles: [blank] };
+              appState = { schemaVersion: CURRENT_SCHEMA_VERSION, isSampleMode: false, sampleBannerDismissed: true, lastBackupAt: '', backupNudgeDismissedAt: '', activeVehicleId: blank.id, modules: { ...appState.modules }, preferences: { ...appState.preferences }, vehicles: [blank] };
               saveState(); ui.activeTab = 'dashboard'; showToast('הנתונים נוקו — אפשר להזין את פרטי הרכב שלך!', 'success'); render(); showVehicleEditorModal(blank.id, 'details');
             }
           });
           break;
-        case 'restore-sample':
-          showConfirmModal({
-            title: 'טעינת נתוני דוגמה', message: 'פעולה זו תחליף את הנתונים הנוכחיים בנתוני הדוגמה ההתחלתיים. להמשיך?',
-            confirmLabel: 'טעינת דוגמה', danger: false,
-            onConfirm: async () => {
-              await PhotoDB.clearAll();
-              const savedPrefs = { ...appState.preferences };
-              ui.settingsDraft = null; clearInlineEdits();
-              appState = createSampleState(); appState.preferences = savedPrefs;
-              saveState(); ui.activeTab = 'dashboard'; showToast('נתוני הדוגמה נטענו מחדש', 'success'); render();
-            }
-          });
-          break;
+        }
 
         case 'toggle-trip-form':
           if (ui.tripFormOpen) {
