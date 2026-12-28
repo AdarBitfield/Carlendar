@@ -203,7 +203,7 @@
     // 1. CONSTANTS, COLOR SCHEMES, VEHICLE SHAPES, DOC SLOTS & SVG ICONS
     // =========================================================================
     const STORAGE_KEY = 'auto_yoman_state_v1';
-    const CURRENT_SCHEMA_VERSION = 4;
+    const CURRENT_SCHEMA_VERSION = 5;
     const BRAND_ICON_URL = './icon-192.png';
     const ACTION_TYPES = ['טיפול', 'תיקון', 'צמיגים', 'תוספת', 'אחר'];
     const DIFFICULTY_LEVELS = ['קל', 'בינוני', 'מאתגר'];
@@ -957,7 +957,7 @@
         activeVehicleId: vehId,
         modules: { trips: false, gear: false, fuel: false },
         preferences: {
-          requireMaintenancePhoto: true,
+          requireMaintenancePhoto: false,
           theme: 'system',
           textScale: 'normal',
           colorScheme: 'carlendar',
@@ -1029,11 +1029,13 @@
         parsed.lastBackupAt = typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : '';
         parsed.backupNudgeDismissedAt = typeof parsed.backupNudgeDismissedAt === 'string' ? parsed.backupNudgeDismissedAt : '';
         parsed.modules = Object.assign({ trips: false, gear: false, fuel: false }, parsed.modules || {});
-        parsed.preferences = Object.assign({ requireMaintenancePhoto: true, theme: 'system', textScale: 'normal', colorScheme: 'carlendar', customPrimary: '#103623', customSecondary: '#8a4baf' }, parsed.preferences || {});
+        parsed.preferences = Object.assign({ requireMaintenancePhoto: false, theme: 'system', textScale: 'normal', colorScheme: 'carlendar', customPrimary: '#103623', customSecondary: '#8a4baf' }, parsed.preferences || {});
         if (!TEXT_SCALE_MAP[parsed.preferences.textScale]) parsed.preferences.textScale = 'normal';
-        if (prevVersion < 2) parsed.preferences.requireMaintenancePhoto = true;
         if (prevVersion < 4 && parsed.isSampleMode && parsed.preferences.colorScheme === 'default') {
           parsed.preferences.colorScheme = 'carlendar';
+        }
+        if (prevVersion < 5) {
+          parsed.preferences.requireMaintenancePhoto = false;
         }
 
         parsed.vehicles = parsed.vehicles.map((v, idx) => {
@@ -2200,6 +2202,73 @@
           if (typeof onPdfFile === 'function') await onPdfFile(file);
         });
       }
+    }
+
+    function openMaintReceiptSheet(recId) {
+      const v = getActiveVehicle();
+      const rec = v.maintenance.find(m => m.id === recId);
+      if (!rec) return;
+      const isReplace = Boolean(rec.photoId);
+      showMediaSourceSheet({
+        title: isReplace ? 'החלפת קבלה' : 'צירוף קבלה',
+        subtitle: `${rec.type} · ${formatDateHE(rec.date)}`,
+        includePdf: true,
+        onImageFile: async (file) => {
+          try {
+            const compressed = await PhotoDB.compressImageFile(file, 1280, 0.8);
+            const photoId = rec.photoId || uid('photo');
+            await PhotoDB.save(photoId, compressed);
+            rec.photoId = photoId;
+            saveState();
+            showToast(isReplace ? 'הקבלה הוחלפה בהצלחה' : 'הקבלה צורפה לטיפול', 'success');
+            render();
+          } catch (err) { showToast(err.message || 'שגיאה בטעינת התמונה', 'error'); }
+        },
+        onPdfFile: async (file) => {
+          try {
+            const pdfDataUrl = await PhotoDB.readPdfFile(file);
+            const photoId = rec.photoId || uid('photo');
+            await PhotoDB.save(photoId, pdfDataUrl);
+            rec.photoId = photoId;
+            saveState();
+            showToast(isReplace ? 'הקובץ הוחלף בהצלחה' : 'קובץ ה-PDF צורף לטיפול', 'success');
+            render();
+          } catch (err) { showToast(err.message || 'שגיאה בטעינת קובץ ה-PDF', 'error'); }
+        }
+      });
+    }
+
+    function showMaintSavedModal(recordData, isEdit = false) {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="${modalBackdropClass()}" id="maint-saved-backdrop">
+          <div class="${modalSheetClass('sm:max-w-sm')} pb-safe" role="dialog" aria-modal="true">
+            ${sheetHandle()}
+            <div class="p-5 sm:p-6 text-center space-y-4">
+              <div class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center" style="background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success);">
+                ${ICONS.checkBadge}
+              </div>
+              <div class="space-y-1.5">
+                <h3 class="text-lg font-bold">${isEdit ? 'רשומת הטיפול עודכנה!' : 'רשומת הטיפול נשמרה!'}</h3>
+                <p class="text-xs font-semibold text-[var(--muted-foreground)]">${escapeHtml(recordData.type)} · ${formatDateHE(recordData.date)}</p>
+                <p class="text-sm text-[var(--muted-foreground)] leading-relaxed pt-1">התיעוד נשמר בהצלחה. ניתן לצרף קבלה או חשבונית בכל שלב מתוך כרטיס הטיפול.</p>
+              </div>
+              <div class="flex flex-col gap-2 pt-1">
+                <button type="button" id="maint-saved-attach" class="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm font-semibold cursor-pointer hover:opacity-85">
+                  ${ICONS.upload} <span>צירוף קבלה עכשיו</span>
+                </button>
+                <button type="button" id="maint-saved-done" class="w-full min-h-[46px] rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold cursor-pointer hover:opacity-90">סיום</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('maint-saved-backdrop').addEventListener('click', (e) => { if (e.target.id === 'maint-saved-backdrop') closeModal(); });
+      document.getElementById('maint-saved-done').addEventListener('click', closeModal);
+      document.getElementById('maint-saved-attach').addEventListener('click', () => {
+        closeModal();
+        openMaintReceiptSheet(recordData.id);
+      });
     }
 
     function openResolvedLightbox(resolved, startIndex = 0, caption = 'מסמך') {
@@ -3505,9 +3574,10 @@
                         </button>
                         <div class="text-xs space-y-1">
                           <div class="font-semibold" style="color: var(--success);">קובץ PDF מוכן לשמירה</div>
-                          <div class="flex items-center gap-3">
+                          <div class="flex flex-wrap items-center gap-3">
                             <button type="button" data-action="preview-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">צפייה</button>
-                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרת קובץ</button>
+                            <button type="button" data-action="replace-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">החלפת קובץ</button>
+                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרה</button>
                           </div>
                         </div>
                       ` : `
@@ -3516,9 +3586,10 @@
                         </button>
                         <div class="text-xs space-y-1">
                           <div class="font-semibold" style="color: var(--success);">התמונה מוכנה לשמירה</div>
-                          <div class="flex items-center gap-3">
+                          <div class="flex flex-wrap items-center gap-3">
                             <button type="button" data-action="preview-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">צפייה</button>
-                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרת תמונה</button>
+                            <button type="button" data-action="replace-draft-photo" class="text-xs font-semibold text-[var(--link)] py-1 hover:underline cursor-pointer">החלפת קובץ</button>
+                            <button type="button" data-action="remove-draft-photo" class="text-xs py-1 hover:underline cursor-pointer" style="color: var(--error);">הסרה</button>
                           </div>
                         </div>
                       `}
@@ -3621,8 +3692,8 @@
                       ${warrantyBadge ? `<div>${warrantyBadge}</div>` : ''}
                       ${r.garage ? `<div class="text-xs font-medium text-[var(--muted-foreground)]">${escapeHtml(r.garage)}</div>` : ''}
                       ${r.notes ? `<p class="text-xs leading-relaxed whitespace-pre-line">${escapeHtml(r.notes)}</p>` : ''}
-                      <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--card-border)]">
-                        <div>
+                      <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--card-border)]">
+                        <div class="flex flex-wrap items-center gap-2">
                           ${r.photoId ? `
                             <button data-action="view-gallery" data-photos="${r.photoId}" data-index="0" data-caption="${escapeHtml(r.type + ' · ' + formatDateHE(r.date))}" class="min-h-[40px] inline-flex items-center gap-2 p-1 pr-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] cursor-pointer">
                               ${isPdf
@@ -3630,7 +3701,14 @@
                                 : (thumbSrc ? `<img src="${thumbSrc}" alt="קבלה" class="w-7 h-7 rounded-lg object-cover" />` : `<span class="text-[var(--primary)]">${ICONS.image}</span>`)}
                               <span class="text-xs font-medium">${isPdf ? 'צפייה בקבלה (PDF)' : 'צפייה בקבלה'}</span>
                             </button>
-                          ` : '<span></span>'}
+                            <button type="button" data-action="replace-maint-receipt" data-id="${r.id}" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold text-[var(--link)] cursor-pointer hover:opacity-85">
+                              ${ICONS.upload} <span>החלפת קובץ</span>
+                            </button>
+                          ` : `
+                            <button type="button" data-action="attach-maint-receipt" data-id="${r.id}" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] text-xs font-semibold text-[var(--link)] cursor-pointer hover:opacity-85">
+                              ${ICONS.upload} <span>צירוף קבלה</span>
+                            </button>
+                          `}
                         </div>
                         <div class="flex items-center gap-1.5">
                           <button data-action="edit-maint" data-id="${r.id}" class="w-10 h-10 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer" title="עריכה">${ICONS.edit}</button>
@@ -3851,7 +3929,7 @@
           <!-- 4. Maintenance Preferences -->
           <section class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 sm:p-5">
             <h2 class="text-base sm:text-lg font-bold mb-1">העדפות יומן טיפולים</h2>
-            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה כחובה בכל טיפול', 'מופעל כברירת מחדל כדי למנוע שכחת תיעוד חשבוניות. ניתן לכבות לשמירה גם ללא קבלה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
+            ${renderToggleRow('requireMaintenancePhoto', 'צירוף קבלה כחובה בכל טיפול', 'כבוי כברירת מחדל — אפשר לתעד טיפול גם ללא קבלה. ניתן להפעיל אם רוצים לחייב צירוף קבלה לפני שמירה.', draft.preferences.requireMaintenancePhoto, 'toggle-pref')}
           </section>
 
           <!-- 5. Install on Phone (PWA Guidance) -->
@@ -4639,12 +4717,15 @@
             cost: fd.get('cost') ? Number(fd.get('cost')) : 0, garage: String(fd.get('garage') || '').trim(),
             warrantyUntil: String(fd.get('warrantyUntil') || ''), notes: String(fd.get('notes') || '').trim(), photoId
           };
-          if (existing) { v.maintenance[v.maintenance.findIndex(m => m.id === existing.id)] = recordData; showToast('רשומת הטיפול עודכנה', 'success'); }
-          else { v.maintenance.unshift(recordData); showToast('רשומת טיפול חדשה נשמרה', 'success'); }
+          if (existing) { v.maintenance[v.maintenance.findIndex(m => m.id === existing.id)] = recordData; if (photoId) showToast('רשומת הטיפול עודכנה', 'success'); }
+          else { v.maintenance.unshift(recordData); if (photoId) showToast('רשומת טיפול חדשה נשמרה', 'success'); }
           maybeAutoUpdateKm(v, recordData.km);
           ui.dirtyForms.delete('maint');
           ui.maintFormOpen = false; ui.maintEditingId = null; ui.maintFormDraft = null; ui.maintDraftPhotoDataUrl = null; ui.maintDraftPhotoRemoved = false;
           saveState(); render();
+          if (!photoId) {
+            showMaintSavedModal(recordData, Boolean(existing));
+          }
           return true;
         };
         ui.activeFormSavers.maint = saveMaint;
@@ -4987,6 +5068,38 @@
           if (ui.maintDraftPhotoDataUrl) {
             openResolvedLightbox([{ id: 'draft', url: ui.maintDraftPhotoDataUrl }], 0, 'תצוגה מקדימה — קבלה');
           }
+          break;
+        case 'replace-draft-photo':
+          captureMaintFormDraft();
+          showMediaSourceSheet({
+            title: 'החלפת קובץ קבלה',
+            subtitle: 'בחירת תמונה מהמצלמה/גלריה או קובץ PDF',
+            includePdf: true,
+            onImageFile: async (file) => {
+              try {
+                captureMaintFormDraft();
+                ui.maintDraftPhotoDataUrl = await PhotoDB.compressImageFile(file, 1280, 0.8);
+                ui.maintDraftPhotoRemoved = false;
+                ui.dirtyForms.add('maint');
+                showToast('הקובץ הוחלף ומוכן לשמירה', 'success');
+                render();
+              } catch (err) { showToast(err.message || 'שגיאה בטעינת התמונה', 'error'); }
+            },
+            onPdfFile: async (file) => {
+              try {
+                captureMaintFormDraft();
+                ui.maintDraftPhotoDataUrl = await PhotoDB.readPdfFile(file);
+                ui.maintDraftPhotoRemoved = false;
+                ui.dirtyForms.add('maint');
+                showToast('קובץ ה-PDF הוחלף ומוכן לשמירה', 'success');
+                render();
+              } catch (err) { showToast(err.message || 'שגיאה בטעינת קובץ ה-PDF', 'error'); }
+            }
+          });
+          break;
+        case 'attach-maint-receipt':
+        case 'replace-maint-receipt':
+          openMaintReceiptSheet(btn.getAttribute('data-id'));
           break;
         case 'remove-draft-photo':
           captureMaintFormDraft();
