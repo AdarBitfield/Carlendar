@@ -4750,6 +4750,28 @@
         </div>
       ` : '';
 
+      const cloudBanner = `
+        <section id="cloud-redirect-banner" class="mb-4 sm:mb-5 rounded-2xl border-2 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="background: color-mix(in srgb, var(--primary) 8%, var(--card)); border-color: color-mix(in srgb, var(--primary) 42%, var(--border));">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="status-dot shrink-0" style="background: var(--primary);"></span>
+              <span class="text-sm sm:text-base font-bold">Carlendar עברה לגרסה חדשה בענן</span>
+            </div>
+            <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+              הגרסה החדשה זמינה בכתובת <a href="https://carlendar.cloud.run/" dir="ltr" class="font-semibold text-[var(--link)] hover:underline">carlendar.cloud.run</a> ומאפשרת סנכרון ושיתוף רכבים. כדי להעביר את הנתונים שלך, אפשר להוריד גיבוי כאן ולייבא אותו שם.
+            </p>
+          </div>
+          <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <button type="button" data-action="share-backup" class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-sm font-semibold cursor-pointer hover:opacity-85 whitespace-nowrap">
+              ${ICONS.download} <span>הורדת גיבוי</span>
+            </button>
+            <a href="https://carlendar.cloud.run/" class="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-bold hover:opacity-90 transition shadow-xs whitespace-nowrap">
+              <span>מעבר לגרסת הענן</span> ${ICONS.externalLink}
+            </a>
+          </div>
+        </section>
+      `;
+
       appEl.innerHTML = `
         <!-- Desktop Sidebar (Auto-shown on >= 768px) -->
         <aside class="hidden md:flex md:flex-col md:justify-between md:w-64 md:shrink-0 border-l border-[var(--border)] p-4 md:sticky md:top-0 md:h-screen transition-colors" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 8%, var(--sidebar));">
@@ -4772,9 +4794,12 @@
               }).join('')}
             </nav>
           </div>
-          <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs space-y-1">
-            <div class="font-semibold">נשמר במכשיר</div>
-            <div class="text-[var(--muted-foreground)] leading-relaxed">הנתונים, המסמכים והתמונות נשארים פרטיים אצלך במכשיר.</div>
+          <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs space-y-2">
+            <div class="font-semibold">גרסה חדשה בענן</div>
+            <div class="text-[var(--muted-foreground)] leading-relaxed">זמינה עכשיו בסנכרון מלא ושיתוף רכבים. הנתונים שכאן נשארים זמינים לגיבוי.</div>
+            <a href="https://carlendar.cloud.run/" class="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 transition">
+              <span>מעבר לגרסת הענן</span> ${ICONS.externalLink}
+            </a>
           </div>
         </aside>
 
@@ -4786,6 +4811,7 @@
 
         <!-- Main Content -->
         <main class="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-36 md:pb-24 max-w-5xl w-full mx-auto">
+          ${cloudBanner}
           ${renderScreen()}
         </main>
 
