@@ -467,28 +467,50 @@
             const rawTest = String(rec.tokef_dt || '').slice(0, 10);
             const testDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTest) ? rawTest : '';
             const tire = formatTireSize(rec.zmig_kidmi || rec.zmig_ahori || '');
+            const year = Number(rec.shnat_yitzur) || '';
             let lastTestKm = null;
-            if (!res.isMoto) {
+            let kmStatus = 'missing';
+            if (res.isMoto) {
+              kmStatus = 'moto';
+            } else {
               try {
                 const kmFilters = encodeURIComponent(JSON.stringify({ mispar_rechev: Number(digits) }));
                 const kmUrl = `https://data.gov.il/api/3/action/datastore_search?resource_id=56063a99-8a3e-4ff4-912e-5966c0279bad&filters=${kmFilters}&limit=1`;
                 const kmResp = await fetch(kmUrl, { method: 'GET' });
-                if (kmResp.ok) {
+                if (!kmResp.ok) {
+                  kmStatus = 'fetch_error';
+                } else {
                   const kmJson = await kmResp.json();
                   const kmRec = kmJson?.result?.records?.[0];
-                  const parsedKm = Number(kmRec?.kilometer_test_aharon);
-                  if (Number.isFinite(parsedKm) && parsedKm > 0) lastTestKm = parsedKm;
+                  if (kmRec) {
+                    const parsedKm = Number(kmRec.kilometer_test_aharon);
+                    if (Number.isFinite(parsedKm) && parsedKm > 0) {
+                      lastTestKm = parsedKm;
+                      kmStatus = 'found';
+                    } else {
+                      kmStatus = 'zero_or_new';
+                    }
+                  } else if (year && year < 2017) {
+                    kmStatus = 'pre2017';
+                  } else if (year && year >= new Date().getFullYear() - 2) {
+                    kmStatus = 'zero_or_new';
+                  } else {
+                    kmStatus = 'missing';
+                  }
                 }
-              } catch {}
+              } catch {
+                kmStatus = 'fetch_error';
+              }
             }
             return {
               makeModel,
-              year: Number(rec.shnat_yitzur) || '',
+              year,
               tireSize: tire,
               testDate,
               fuelType: mapGovFuelType(rec.sug_delek_nm),
               shape: res.isMoto ? 'moto' : null,
-              lastTestKm
+              lastTestKm,
+              kmStatus
             };
           }
         } catch {
@@ -1387,7 +1409,7 @@
     // =========================================================================
     // 5. TOASTS, BOTTOM SHEETS, LIGHTBOX, GAS STATION VIEW, DOSSIER & EDITOR
     // =========================================================================
-    function showToast(message, type = 'info') {
+    function showToast(message, type = 'info', durationMs = 3400) {
       const root = document.getElementById('toast-root');
       if (!root) return;
       const el = document.createElement('div');
@@ -1395,7 +1417,7 @@
       el.className = 'toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[var(--card)] border border-[var(--border)] shadow-xl text-sm font-medium max-w-sm';
       el.innerHTML = `<span class="status-dot" style="background:${colorVar};"></span><span>${escapeHtml(message)}</span>`;
       root.appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 200ms ease'; setTimeout(() => el.remove(), 220); }, 3400);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 200ms ease'; setTimeout(() => el.remove(), 220); }, durationMs);
     }
 
     function closeModal() {
@@ -2947,11 +2969,19 @@
               }
               if (!draft.nickname.trim() && found.makeModel) draft.nickname = found.makeModel;
               if (kmUpdated) {
-                showToast(`פרטי הרכב והקילומטראז' מהטסט האחרון (${formatNumber(found.lastTestKm)} ק"מ) נשלפו!`, 'success');
+                showToast(`פרטי הרכב והקילומטראז' מהטסט האחרון (${formatNumber(found.lastTestKm)} ק"מ) נשלפו!`, 'success', 4500);
               } else if (found.lastTestKm) {
-                showToast('פרטי הרכב נשלפו (הקילומטראז\' שהוזן גבוה מהטסט האחרון ולכן לא שונה)', 'success');
+                showToast(`פרטי הרכב נשלפו (הקילומטראז' שהוזן גבוה מהטסט האחרון: ${formatNumber(found.lastTestKm)} ק"מ, ולכן לא שונה)`, 'success', 5200);
+              } else if (found.kmStatus === 'moto') {
+                showToast('פרטי הדו-גלגלי נשלפו. אין מאגר קילומטראז\' פתוח לדו-גלגלי — ניתן להזין ידנית.', 'success', 5200);
+              } else if (found.kmStatus === 'pre2017') {
+                showToast('פרטי הרכב נשלפו. מאגר משרד התחבורה כולל קילומטראז\' רק לרכבים פרטיים משנת 2017 ומעלה — ניתן להזין ידנית.', 'success', 5800);
+              } else if (found.kmStatus === 'zero_or_new') {
+                showToast('פרטי הרכב נשלפו. טרם נרשם קילומטראז\' מטסט ראשון במאגר — ניתן להזין ידנית.', 'success', 5200);
+              } else if (found.kmStatus === 'fetch_error') {
+                showToast('פרטי הרכב נשלפו, אך לא ניתן היה לטעון כרגע את הקילומטראז\' — ניתן לנסות שוב או להזין ידנית.', 'warning', 5200);
               } else {
-                showToast('פרטי הרכב נשלפו (לא נמצא קילומטראז\' במאגר — ניתן להזין ידנית)', 'success');
+                showToast('פרטי הרכב נשלפו. לרכב זה לא מופיע קילומטראז\' במאגר הפרטי (למשל יבוא אישי או רכב מסחרי) — ניתן להזין ידנית.', 'success', 5800);
               }
             } catch (err) { showToast(err.message || 'שגיאה בשליפת נתונים', 'warning'); }
             finally { draft.lookupLoading = false; drawEditor(); }
