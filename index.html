@@ -320,7 +320,9 @@
       gauge: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>`,
       wifiOff: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
       smartphone: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
-      save: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`
+      save: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`,
+      check: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+      checkSquare: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`
     };
 
     const TEXT_SCALE_MAP = {
@@ -1191,8 +1193,102 @@
       fuelFormOpen: false,
       fuelFormMode: 'fuel',
       fuelEditingId: null,
-      fuelFilterMode: 'all'
+      fuelFilterMode: 'all',
+      selectMode: null,
+      selectedIds: new Set()
     };
+
+    function exitSelectMode() {
+      ui.selectMode = null;
+      ui.selectedIds.clear();
+    }
+
+    function markSampleExited() {
+      appState.isSampleMode = false;
+      appState.sampleBannerDismissed = true;
+    }
+
+    async function removeVehicleAssets(veh) {
+      if (!veh) return;
+      if (veh.photoId) await PhotoDB.remove(veh.photoId);
+      for (const s of DOCUMENT_SLOTS) { if (veh.documents?.[s.key]) await PhotoDB.remove(veh.documents[s.key]); }
+      for (const s of CONSUMABLE_SLOTS) { if (veh.consumables?.[s.key]?.receiptId) await PhotoDB.remove(veh.consumables[s.key].receiptId); }
+      for (const pid of (veh.accidentKit?.photoIds || [])) await PhotoDB.remove(pid);
+      for (const m of (veh.maintenance || [])) { if (m.photoId) await PhotoDB.remove(m.photoId); }
+      for (const t of (veh.trips || [])) { for (const pid of (t.photoIds || [])) await PhotoDB.remove(pid); }
+    }
+
+    function getVisibleIdsForSelectMode(mode) {
+      const v = getActiveVehicle();
+      if (mode === 'maint') {
+        const q = ui.maintSearch.trim().toLowerCase();
+        return v.maintenance
+          .filter(r => ui.maintFilterType === 'הכל' || r.type === ui.maintFilterType)
+          .filter(r => !q || `${r.notes} ${r.garage} ${r.type}`.toLowerCase().includes(q))
+          .map(r => r.id);
+      }
+      if (mode === 'trips') {
+        const q = ui.tripSearch.trim().toLowerCase();
+        return v.trips
+          .filter(t => ui.tripFilterDiff === 'הכל' || t.difficulty === ui.tripFilterDiff)
+          .filter(t => !q || `${t.name} ${t.region} ${t.notes}`.toLowerCase().includes(q))
+          .map(t => t.id);
+      }
+      if (mode === 'fuel') {
+        return v.fuel
+          .filter(e => ui.fuelFilterMode === 'all' || e.entryType === ui.fuelFilterMode)
+          .map(e => e.id);
+      }
+      if (mode === 'gear') {
+        return (v.gear[ui.gearActiveList] || []).map(i => i.id);
+      }
+      if (mode === 'vehicles') {
+        return appState.vehicles.map(item => item.id);
+      }
+      return [];
+    }
+
+    function renderSelectCheckbox(id, ariaLabel = 'בחירת פריט') {
+      const checked = ui.selectedIds.has(id);
+      return `
+        <button type="button" role="checkbox" aria-checked="${checked}" aria-label="${escapeHtml(ariaLabel)}" data-action="toggle-select-item" data-id="${escapeHtml(id)}" class="w-9 h-9 -m-1 flex items-center justify-center rounded-xl shrink-0 cursor-pointer hover:bg-[var(--secondary)]/70 transition">
+          <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition ${checked ? 'border-transparent bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border-[var(--muted-foreground)]/60 bg-[var(--background)]'}">
+            ${checked ? ICONS.check : ''}
+          </span>
+        </button>
+      `;
+    }
+
+    function renderSelectButton(mode, visibleIds) {
+      if (!visibleIds || visibleIds.length === 0 || ui.selectMode === mode) return '';
+      return `
+        <button type="button" data-action="enter-select" data-mode="${mode}" class="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs font-semibold text-[var(--foreground)] cursor-pointer hover:bg-[var(--secondary)] shrink-0">
+          ${ICONS.checkSquare} <span>בחירה</span>
+        </button>
+      `;
+    }
+
+    function renderSelectToolbar(mode, visibleIds) {
+      if (ui.selectMode !== mode || !visibleIds || visibleIds.length === 0) return '';
+      const selCount = visibleIds.filter(id => ui.selectedIds.has(id)).length;
+      const allSelected = selCount === visibleIds.length;
+      return `
+        <div class="w-full min-w-0 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border-2 bg-[var(--card)]" style="border-color: var(--primary);" data-select-toolbar="${mode}">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <button type="button" data-action="select-toggle-all" data-mode="${mode}" class="min-h-[38px] px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold cursor-pointer hover:bg-[var(--secondary)]">
+              ${allSelected ? 'ניקוי בחירה' : 'בחירת הכול'}
+            </button>
+            <span class="text-xs font-bold tabular-nums text-[var(--foreground)]">נבחרו ${selCount}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-action="delete-selected" data-mode="${mode}" ${selCount === 0 ? 'disabled' : ''} class="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed" style="background: var(--error);">
+              ${ICONS.trash} <span>מחיקת נבחרים (${selCount})</span>
+            </button>
+            <button type="button" data-action="exit-select" class="min-h-[38px] px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold cursor-pointer hover:bg-[var(--secondary)]">ביטול</button>
+          </div>
+        </div>
+      `;
+    }
 
     function ensureSettingsDraft() {
       if (!ui.settingsDraft) {
@@ -2880,12 +2976,10 @@
               message: 'כל היסטוריית הטיפולים, המסמכים, הטיולים והדלק של רכב זה יימחקו לצמיתות. להמשיך?',
               confirmLabel: 'מחיקה', danger: true,
               onConfirm: async () => {
-                if (existing.photoId) await PhotoDB.remove(existing.photoId);
-                for (const s of DOCUMENT_SLOTS) { if (existing.documents?.[s.key]) await PhotoDB.remove(existing.documents[s.key]); }
-                for (const m of existing.maintenance) { if (m.photoId) await PhotoDB.remove(m.photoId); }
-                for (const t of existing.trips) { for (const pid of (t.photoIds || [])) await PhotoDB.remove(pid); }
+                await removeVehicleAssets(existing);
                 appState.vehicles = appState.vehicles.filter(item => item.id !== existing.id);
                 if (appState.activeVehicleId === existing.id) appState.activeVehicleId = appState.vehicles[0].id;
+                markSampleExited();
                 saveState(); showToast('הרכב נמחק', 'info'); render();
               }
             });
@@ -3657,8 +3751,13 @@
 
             <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--muted-foreground)]">
               <span>מוצגות <strong class="text-[var(--foreground)] tabular-nums">${filtered.length}</strong> מתוך ${v.maintenance.length} רשומות</span>
-              <span>סה"כ: <strong class="text-[var(--foreground)] tabular-nums">${formatCurrency(filteredTotalCost)}</strong>${(ui.maintFilterType !== 'הכל' || searchQ) ? ` (מתוך ${formatCurrency(allTotalCost)})` : ''}</span>
+              <div class="flex items-center gap-2">
+                <span>סה"כ: <strong class="text-[var(--foreground)] tabular-nums">${formatCurrency(filteredTotalCost)}</strong>${(ui.maintFilterType !== 'הכל' || searchQ) ? ` (מתוך ${formatCurrency(allTotalCost)})` : ''}</span>
+                ${renderSelectButton('maint', filtered.map(r => r.id))}
+              </div>
             </div>
+
+            ${renderSelectToolbar('maint', filtered.map(r => r.id))}
 
             ${filtered.length === 0 ? `
               <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-8 text-center space-y-3">
@@ -3678,14 +3777,19 @@
                     ? `<span class="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums" style="background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success);">${ICONS.checkBadge} באחריות עד ${formatDateHE(r.warrantyUntil)}</span>`
                     : `<span class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)] tabular-nums">אחריות הסתיימה (${formatDateHE(r.warrantyUntil)})</span>`)
                     : '';
+                  const isSelecting = ui.selectMode === 'maint';
+                  const isSelected = isSelecting && ui.selectedIds.has(r.id);
 
                   return `
-                    <article class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2">
+                    <article class="rounded-2xl bg-[var(--card)] border p-4 space-y-2 ${isSelected ? 'ring-2 ring-[var(--primary)] border-transparent' : 'border-[var(--border)]'}">
                       <div class="flex items-start justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--primary)]/12 text-[var(--primary)]">${escapeHtml(r.type)}</span>
-                          <span class="text-xs font-bold tabular-nums">${formatDateHE(r.date)}</span>
-                          ${r.km ? `<span class="text-xs text-[var(--muted-foreground)] tabular-nums">· ${formatNumber(r.km)} ק"מ</span>` : ''}
+                        <div class="flex items-start gap-2.5 min-w-0">
+                          ${isSelecting ? renderSelectCheckbox(r.id, `בחירת ${r.type} מתאריך ${formatDateHE(r.date)}`) : ''}
+                          <div class="flex flex-wrap items-center gap-1.5 min-w-0 pt-0.5">
+                            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--primary)]/12 text-[var(--primary)]">${escapeHtml(r.type)}</span>
+                            <span class="text-xs font-bold tabular-nums">${formatDateHE(r.date)}</span>
+                            ${r.km ? `<span class="text-xs text-[var(--muted-foreground)] tabular-nums">· ${formatNumber(r.km)} ק"מ</span>` : ''}
+                          </div>
                         </div>
                         <div class="text-sm font-bold tabular-nums shrink-0">${r.cost ? formatCurrency(r.cost) : '—'}</div>
                       </div>
@@ -3773,29 +3877,40 @@
                 <h2 class="text-base sm:text-lg font-bold">הרכבים שלי (${appState.vehicles.length})</h2>
                 <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">עריכת פרטים, תמונה או סמליל, נתוני תחנת דלק ומועדים</p>
               </div>
-              <button type="button" data-action="open-add-vehicle" class="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
-                ${ICONS.plus} <span>הוספת רכב חדש</span>
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                ${renderSelectButton('vehicles', appState.vehicles.map(item => item.id))}
+                <button type="button" data-action="open-add-vehicle" class="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+                  ${ICONS.plus} <span>הוספת רכב חדש</span>
+                </button>
+              </div>
             </div>
+            ${renderSelectToolbar('vehicles', appState.vehicles.map(item => item.id))}
             <div class="divide-y divide-[var(--card-border)]">
-              ${appState.vehicles.map(item => `
-                <div class="py-3 flex items-center justify-between gap-3">
-                  <div class="flex items-center gap-3 min-w-0">
-                    ${renderVehicleAvatar(item, 'md')}
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span class="text-[15px] font-bold truncate">${escapeHtml(item.nickname)}</span>
-                        ${item.id === activeId ? `<span class="text-xs px-2 py-0.5 rounded-full font-semibold" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 16%, transparent); color: var(--accent-secondary, var(--primary));">פעיל</span>` : ''}
+              ${appState.vehicles.map(item => {
+                const isSelecting = ui.selectMode === 'vehicles';
+                const isSelected = isSelecting && ui.selectedIds.has(item.id);
+                return `
+                  <div class="py-3 flex items-center justify-between gap-3 ${isSelected ? 'rounded-xl px-2 -mx-2 bg-[var(--primary)]/8' : ''}">
+                    <div class="flex items-center gap-3 min-w-0">
+                      ${isSelecting ? renderSelectCheckbox(item.id, `בחירת רכב ${item.nickname}`) : ''}
+                      ${renderVehicleAvatar(item, 'md')}
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <span class="text-[15px] font-bold truncate">${escapeHtml(item.nickname)}</span>
+                          ${item.id === activeId ? `<span class="text-xs px-2 py-0.5 rounded-full font-semibold shrink-0" style="background: color-mix(in srgb, var(--accent-secondary, var(--primary)) 16%, transparent); color: var(--accent-secondary, var(--primary));">פעיל</span>` : ''}
+                        </div>
+                        <div class="text-xs sm:text-sm text-[var(--muted-foreground)] truncate">${escapeHtml(item.makeModel || 'לא הוזן דגם')}${item.plate ? ` · <span dir="ltr" class="tabular-nums">${escapeHtml(formatIsraeliPlate(item.plate))}</span>` : ''}</div>
                       </div>
-                      <div class="text-xs sm:text-sm text-[var(--muted-foreground)] truncate">${escapeHtml(item.makeModel || 'לא הוזן דגם')}${item.plate ? ` · <span dir="ltr" class="tabular-nums">${escapeHtml(formatIsraeliPlate(item.plate))}</span>` : ''}</div>
                     </div>
+                    ${isSelecting ? '' : `
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${item.id !== activeId ? `<button type="button" data-action="select-vehicle" data-id="${item.id}" class="min-h-[42px] text-xs sm:text-sm font-medium px-3 py-1.5 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">בחירה</button>` : ''}
+                        <button type="button" data-action="edit-vehicle" data-id="${item.id}" class="min-h-[42px] inline-flex items-center gap-1 text-xs sm:text-sm font-medium px-3 py-1.5 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">${ICONS.edit} <span>עריכה</span></button>
+                      </div>
+                    `}
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    ${item.id !== activeId ? `<button type="button" data-action="select-vehicle" data-id="${item.id}" class="min-h-[42px] text-xs sm:text-sm font-medium px-3 py-1.5 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">בחירה</button>` : ''}
-                    <button type="button" data-action="edit-vehicle" data-id="${item.id}" class="min-h-[42px] inline-flex items-center gap-1 text-xs sm:text-sm font-medium px-3 py-1.5 rounded-xl border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">${ICONS.edit} <span>עריכה</span></button>
-                  </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           </section>
 
@@ -3977,6 +4092,64 @@
                 ${ICONS.trash} <span>ניקוי והתחלה מאפס</span>
               </button>
             </div>
+
+            ${(() => {
+              const activeV = getActiveVehicle();
+              const maintCount = activeV.maintenance.length;
+              const consCount = CONSUMABLE_SLOTS.filter(s => {
+                const c = activeV.consumables?.[s.key];
+                return c && (c.lastDate || c.lastKm || c.warrantyUntil || c.brand || c.notes || c.receiptId);
+              }).length;
+              const docsCount = DOCUMENT_SLOTS.filter(s => Boolean(activeV.documents?.[s.key])).length;
+              const tripsCount = activeV.trips.length;
+              const gearCount = (activeV.gear?.car?.length || 0) + (activeV.gear?.trip?.length || 0);
+              const fuelCount = activeV.fuel.length;
+              const accCheckedCount = Object.values(activeV.accidentKit?.checked || {}).filter(Boolean).length;
+              const accPhotosCount = Array.isArray(activeV.accidentKit?.photoIds) ? activeV.accidentKit.photoIds.length : 0;
+              const accNotesHas = Boolean((activeV.accidentKit?.notes || '').trim());
+              const testPrepCount = Object.values(activeV.testPrepChecked || {}).filter(Boolean).length;
+              const kitsCount = accCheckedCount + accPhotosCount + (accNotesHas ? 1 : 0) + testPrepCount;
+              const vehiclesCount = appState.vehicles.length;
+
+              const rows = [
+                { key: 'maint', label: 'טיפולים ויומן תחזוקה', meta: maintCount === 0 ? 'אין רשומות' : `${maintCount} רשומות`, count: maintCount },
+                { key: 'consumables', label: 'חלקים מתכלים ואחריות', meta: consCount === 0 ? 'אין נתונים' : `${consCount} מתוך ${CONSUMABLE_SLOTS.length} מעודכנים`, count: consCount },
+                { key: 'documents', label: 'ארנק מסמכים', meta: docsCount === 0 ? 'אין קבצים' : `${docsCount} מתוך ${DOCUMENT_SLOTS.length} קבצים`, count: docsCount }
+              ];
+              if (appState.modules.trips || tripsCount > 0) {
+                rows.push({ key: 'trips', label: 'טיולים ומסלולים', meta: tripsCount === 0 ? 'אין מסלולים' : `${tripsCount} מסלולים`, count: tripsCount });
+              }
+              if (appState.modules.gear || gearCount > 0) {
+                rows.push({ key: 'gear', label: 'ציוד וצ\'קליסטים', meta: gearCount === 0 ? 'אין פריטים' : `${gearCount} פריטים בשתי הרשימות`, count: gearCount });
+              }
+              if (appState.modules.fuel || fuelCount > 0) {
+                rows.push({ key: 'fuel', label: 'דלק והוצאות', meta: fuelCount === 0 ? 'אין רשומות' : `${fuelCount} רשומות`, count: fuelCount });
+              }
+              rows.push({ key: 'kits', label: 'כרטיס תאונה וצ\'קליסט טסט', meta: kitsCount === 0 ? 'ריק' : `${kitsCount} סימונים / קבצים`, count: kitsCount });
+              rows.push({ key: 'vehicles', label: 'כל הרכבים', meta: `${vehiclesCount} רכבים · פותח הזנה נקייה`, count: vehiclesCount, alwaysEnabled: true });
+
+              return `
+                <div class="pt-4 mt-2 border-t border-[var(--card-border)] space-y-2.5" id="reset-sections-panel">
+                  <div>
+                    <h3 class="text-sm sm:text-base font-bold">איפוס לפי חלק</h3>
+                    <p class="text-xs text-[var(--muted-foreground)] mt-0.5">עבור הרכב הפעיל: <strong class="text-[var(--foreground)]">${escapeHtml(activeV.nickname)}</strong> (למעט איפוס כל הרכבים)</p>
+                  </div>
+                  <div class="divide-y divide-[var(--card-border)] rounded-xl border border-[var(--border)] bg-[var(--background)]/50 px-3">
+                    ${rows.map(r => `
+                      <div class="py-2.5 flex items-center justify-between gap-2 min-w-0">
+                        <div class="min-w-0">
+                          <div class="text-xs sm:text-sm font-semibold truncate">${escapeHtml(r.label)}</div>
+                          <div class="text-xs text-[var(--muted-foreground)] tabular-nums truncate">${escapeHtml(r.meta)}</div>
+                        </div>
+                        <button type="button" data-action="reset-section" data-section="${r.key}" ${(!r.alwaysEnabled && r.count === 0) ? 'disabled' : ''} class="min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs font-semibold shrink-0 cursor-pointer hover:opacity-85 disabled:opacity-40 disabled:cursor-not-allowed" style="color: var(--error);">
+                          איפוס
+                        </button>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            })()}
           </section>
 
           <!-- 7. Explicit Save Section at Bottom of Settings (Desktop only; mobile uses sticky save bar) -->
@@ -4104,6 +4277,13 @@
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--muted-foreground)]">
+            <span>מוצגים <strong class="text-[var(--foreground)] tabular-nums">${filtered.length}</strong> מתוך ${v.trips.length} מסלולים</span>
+            ${renderSelectButton('trips', filtered.map(t => t.id))}
+          </div>
+
+          ${renderSelectToolbar('trips', filtered.map(t => t.id))}
+
           ${filtered.length === 0 ? `
             <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-8 text-center space-y-3">
               <div class="space-y-1">
@@ -4118,11 +4298,16 @@
                 const startHref = normalizeSafeUrl(t.startLink);
                 const routeHref = normalizeSafeUrl(t.routeLink);
                 const pIds = Array.isArray(t.photoIds) ? t.photoIds : [];
+                const isSelecting = ui.selectMode === 'trips';
+                const isSelected = isSelecting && ui.selectedIds.has(t.id);
                 return `
-                  <article class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
+                  <article class="rounded-2xl bg-[var(--card)] border p-4 flex flex-col justify-between gap-3 ${isSelected ? 'ring-2 ring-[var(--primary)] border-transparent' : 'border-[var(--border)]'}">
                     <div class="space-y-2.5">
                       <div class="flex items-start justify-between gap-2">
-                        <h3 class="text-sm font-bold leading-snug">${escapeHtml(t.name)}</h3>
+                        <div class="flex items-start gap-2.5 min-w-0">
+                          ${isSelecting ? renderSelectCheckbox(t.id, `בחירת מסלול ${t.name}`) : ''}
+                          <h3 class="text-sm font-bold leading-snug pt-0.5 min-w-0">${escapeHtml(t.name)}</h3>
+                        </div>
                         <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full shrink-0" style="background: color-mix(in srgb, ${diffColor(t.difficulty)} 15%, transparent); color: ${diffColor(t.difficulty)};">${escapeHtml(t.difficulty)}</span>
                       </div>
                       <div class="text-xs text-[var(--muted-foreground)] tabular-nums">${formatDateHE(t.date)}${t.region ? ` · ${escapeHtml(t.region)}` : ''}</div>
@@ -4174,9 +4359,12 @@
               <h1 class="text-lg sm:text-2xl font-bold tracking-tight">ציוד וצ'קליסטים</h1>
               <p class="text-xs text-[var(--muted-foreground)] mt-0.5">רשימות נפרדות עם איפוס מהיר</p>
             </div>
-            <button data-action="reset-gear-list" class="min-h-[42px] inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] cursor-pointer">
-              ${ICONS.rotate} <span>איפוס רשימה</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              ${renderSelectButton('gear', items.map(i => i.id))}
+              <button data-action="reset-gear-list" class="min-h-[42px] inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+                ${ICONS.rotate} <span>איפוס רשימה</span>
+              </button>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--card)] border border-[var(--border)]">
@@ -4199,14 +4387,26 @@
               </div>
             </div>
 
-            <form id="gear-add-form" class="flex items-center gap-2">
-              <input name="text" required placeholder="${listKey === 'car' ? 'הוספת פריט לציוד ברכב...' : 'הוספת פריט לטיול...'}" class="flex-1 min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs" />
-              <button type="submit" class="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer shrink-0">${ICONS.plus} <span>הוספה</span></button>
-            </form>
+            ${ui.selectMode === 'gear' ? renderSelectToolbar('gear', items.map(i => i.id)) : `
+              <form id="gear-add-form" class="flex items-center gap-2">
+                <input name="text" required placeholder="${listKey === 'car' ? 'הוספת פריט לציוד ברכב...' : 'הוספת פריט לטיול...'}" class="flex-1 min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs" />
+                <button type="submit" class="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer shrink-0">${ICONS.plus} <span>הוספה</span></button>
+              </form>
+            `}
 
             ${items.length === 0 ? `<div class="py-6 text-center text-xs text-[var(--muted-foreground)]">הרשימה ריקה — ניתן להוסיף פריטים למעלה.</div>` : `
               <div class="divide-y divide-[var(--card-border)]">
                 ${items.map(item => {
+                  const isSelecting = ui.selectMode === 'gear';
+                  const isSelected = isSelecting && ui.selectedIds.has(item.id);
+                  if (isSelecting) {
+                    return `
+                      <div class="py-2 flex items-center gap-3 min-h-[44px] ${isSelected ? 'rounded-xl px-2 -mx-2 bg-[var(--primary)]/8' : ''}">
+                        ${renderSelectCheckbox(item.id, `בחירת ${item.text}`)}
+                        <button type="button" data-action="toggle-select-item" data-id="${escapeHtml(item.id)}" class="flex-1 min-w-0 text-right text-sm truncate cursor-pointer py-1 ${item.done ? 'text-[var(--muted-foreground)]' : ''}">${escapeHtml(item.text)}</button>
+                      </div>
+                    `;
+                  }
                   if (ui.gearEditingItemId === item.id) {
                     return `
                       <form data-gear-edit-form="${item.id}" class="py-2.5 flex items-center gap-2">
@@ -4344,12 +4544,17 @@
           ` : ''}
 
           <section class="space-y-3">
-            <div class="flex items-center gap-1.5">
-              ${[['all', 'הכל'], ['fuel', 'תדלוקים'], ['expense', 'הוצאות']].map(([val, lbl]) => {
-                const active = ui.fuelFilterMode === val;
-                return `<button data-action="filter-fuel-mode" data-mode="${val}" class="min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]'}">${lbl}</button>`;
-              }).join('')}
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${[['all', 'הכל'], ['fuel', 'תדלוקים'], ['expense', 'הוצאות']].map(([val, lbl]) => {
+                  const active = ui.fuelFilterMode === val;
+                  return `<button data-action="filter-fuel-mode" data-mode="${val}" class="min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold' : 'bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]'}">${lbl}</button>`;
+                }).join('')}
+              </div>
+              ${renderSelectButton('fuel', filtered.map(e => e.id))}
             </div>
+
+            ${renderSelectToolbar('fuel', filtered.map(e => e.id))}
 
             ${filtered.length === 0 ? `
               <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-8 text-center space-y-3">
@@ -4361,23 +4566,30 @@
                 ${filtered.map(e => {
                   const kml = stats.consumptionById[e.id];
                   const ppl = (e.entryType === 'fuel' && Number(e.liters) > 0) ? (Number(e.cost) / Number(e.liters)) : null;
+                  const isSelecting = ui.selectMode === 'fuel';
+                  const isSelected = isSelecting && ui.selectedIds.has(e.id);
                   return `
-                    <div class="p-3.5 sm:p-4 flex items-center justify-between gap-2">
-                      <div class="space-y-1 min-w-0">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${e.entryType === 'fuel' ? 'bg-[var(--primary)]/12 text-[var(--primary)]' : 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'}">${e.entryType === 'fuel' ? (e.fullTank ? 'תדלוק מלא' : 'תדלוק') : escapeHtml(e.category || 'הוצאה')}</span>
-                          <span class="text-xs font-bold tabular-nums">${formatDateHE(e.date)}</span>
-                          ${e.station ? `<span class="text-xs text-[var(--muted-foreground)]">· ${escapeHtml(e.station)}</span>` : ''}
-                          ${kml ? `<span class="text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums" style="background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success);">${kml.toFixed(1)} ק"מ/ל'</span>` : ''}
-                        </div>
-                        <div class="text-xs text-[var(--muted-foreground)] tabular-nums truncate">
-                          ${e.entryType === 'fuel' ? `${e.liters} ל'${ppl ? ` (₪${ppl.toFixed(2)})` : ''}${e.km ? ` · ${formatNumber(e.km)} ק"מ` : ''}` : ''}${e.notes ? `${e.entryType === 'fuel' ? ' · ' : ''}${escapeHtml(e.notes)}` : ''}
+                    <div class="p-3.5 sm:p-4 flex items-center justify-between gap-2 ${isSelected ? 'bg-[var(--primary)]/8' : ''}">
+                      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        ${isSelecting ? renderSelectCheckbox(e.id, `בחירת רשומה מתאריך ${formatDateHE(e.date)}`) : ''}
+                        <div class="space-y-1 min-w-0 flex-1">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${e.entryType === 'fuel' ? 'bg-[var(--primary)]/12 text-[var(--primary)]' : 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'}">${e.entryType === 'fuel' ? (e.fullTank ? 'תדלוק מלא' : 'תדלוק') : escapeHtml(e.category || 'הוצאה')}</span>
+                            <span class="text-xs font-bold tabular-nums">${formatDateHE(e.date)}</span>
+                            ${e.station ? `<span class="text-xs text-[var(--muted-foreground)]">· ${escapeHtml(e.station)}</span>` : ''}
+                            ${kml ? `<span class="text-xs font-semibold px-2 py-0.5 rounded-full tabular-nums" style="background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success);">${kml.toFixed(1)} ק"מ/ל'</span>` : ''}
+                          </div>
+                          <div class="text-xs text-[var(--muted-foreground)] tabular-nums truncate">
+                            ${e.entryType === 'fuel' ? `${e.liters} ל'${ppl ? ` (₪${ppl.toFixed(2)})` : ''}${e.km ? ` · ${formatNumber(e.km)} ק"מ` : ''}` : ''}${e.notes ? `${e.entryType === 'fuel' ? ' · ' : ''}${escapeHtml(e.notes)}` : ''}
+                          </div>
                         </div>
                       </div>
                       <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="text-sm font-bold tabular-nums ml-1">${formatCurrency(e.cost)}</span>
-                        <button data-action="edit-fuel" data-id="${e.id}" class="w-10 h-10 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] cursor-pointer" title="עריכה">${ICONS.edit}</button>
-                        <button data-action="delete-fuel" data-id="${e.id}" class="w-10 h-10 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer" title="מחיקה">${ICONS.trash}</button>
+                        <span class="text-sm font-bold tabular-nums ${isSelecting ? '' : 'ml-1'}">${formatCurrency(e.cost)}</span>
+                        ${isSelecting ? '' : `
+                          <button data-action="edit-fuel" data-id="${e.id}" class="w-10 h-10 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] cursor-pointer" title="עריכה">${ICONS.edit}</button>
+                          <button data-action="delete-fuel" data-id="${e.id}" class="w-10 h-10 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer" title="מחיקה">${ICONS.trash}</button>
+                        `}
                       </div>
                     </div>
                   `;
@@ -4735,7 +4947,7 @@
       const maintSearch = document.getElementById('maint-search-input');
       if (maintSearch) {
         maintSearch.addEventListener('input', (e) => {
-          ui.maintSearch = e.target.value; const pos = e.target.selectionStart; render();
+          ui.maintSearch = e.target.value; if (ui.selectMode === 'maint') ui.selectedIds.clear(); const pos = e.target.selectionStart; render();
           const again = document.getElementById('maint-search-input'); if (again) { again.focus(); again.setSelectionRange(pos, pos); }
         });
       }
@@ -4831,7 +5043,7 @@
       const tripSearch = document.getElementById('trip-search-input');
       if (tripSearch) {
         tripSearch.addEventListener('input', (e) => {
-          ui.tripSearch = e.target.value; const pos = e.target.selectionStart; render();
+          ui.tripSearch = e.target.value; if (ui.selectMode === 'trips') ui.selectedIds.clear(); const pos = e.target.selectionStart; render();
           const again = document.getElementById('trip-search-input'); if (again) { again.focus(); again.setSelectionRange(pos, pos); }
         });
       }
@@ -4915,6 +5127,7 @@
           ui.vehicleMenuOpen = false;
           if (targetTab === ui.activeTab) { render(); return; }
           guardUnsavedChanges(() => {
+            exitSelectMode();
             ui.activeTab = targetTab;
             if (targetTab !== 'settings') ui.settingsDraft = null;
             render(); scrollToTop();
@@ -4933,10 +5146,10 @@
           break;
         }
         case 'goto-garage-edit':
-          guardUnsavedChanges(() => { ui.activeTab = 'maintenance'; ui.editingGarage = true; render(); scrollToTop(); });
+          guardUnsavedChanges(() => { exitSelectMode(); ui.activeTab = 'maintenance'; ui.editingGarage = true; render(); scrollToTop(); });
           break;
         case 'goto-emergency-edit':
-          guardUnsavedChanges(() => { ui.activeTab = 'maintenance'; ui.editingEmergency = true; render(); scrollToTop(); });
+          guardUnsavedChanges(() => { exitSelectMode(); ui.activeTab = 'maintenance'; ui.editingEmergency = true; render(); scrollToTop(); });
           break;
 
         case 'select-vehicle': {
@@ -4944,6 +5157,7 @@
           ui.vehicleMenuOpen = false;
           if (targetId === appState.activeVehicleId) { render(); return; }
           guardUnsavedChanges(() => {
+            exitSelectMode();
             appState.activeVehicleId = targetId;
             clearInlineEdits();
             saveState(); showToast(`הרכב הפעיל: ${getActiveVehicle().nickname}`, 'info'); render();
@@ -5000,7 +5214,7 @@
             title: `הסרת ${slot ? slot.label : 'מסמך'}`, message: 'הקובץ יימחק מארנק המסמכים של רכב זה. להמשיך?',
             confirmLabel: 'הסרה', danger: true,
             onConfirm: async () => {
-              if (v.documents?.[docKey]) { await PhotoDB.remove(v.documents[docKey]); v.documents[docKey] = null; saveState(); showToast('המסמך הוסר', 'info'); render(); }
+              if (v.documents?.[docKey]) { await PhotoDB.remove(v.documents[docKey]); v.documents[docKey] = null; markSampleExited(); saveState(); showToast('המסמך הוסר', 'info'); render(); }
             }
           });
           break;
@@ -5108,8 +5322,8 @@
           ui.dirtyForms.add('maint');
           render();
           break;
-        case 'filter-maint-type': ui.maintFilterType = btn.getAttribute('data-type'); render(); break;
-        case 'reset-maint-filter': ui.maintFilterType = 'הכל'; ui.maintSearch = ''; render(); break;
+        case 'filter-maint-type': ui.maintFilterType = btn.getAttribute('data-type'); if (ui.selectMode === 'maint') ui.selectedIds.clear(); render(); break;
+        case 'reset-maint-filter': ui.maintFilterType = 'הכל'; ui.maintSearch = ''; if (ui.selectMode === 'maint') ui.selectedIds.clear(); render(); break;
         case 'edit-maint': {
           const id = btn.getAttribute('data-id'); const rec = v.maintenance.find(m => m.id === id); if (!rec) return;
           guardUnsavedChanges(async () => {
@@ -5125,7 +5339,7 @@
           showConfirmModal({
             title: 'מחיקת רשומת טיפול', message: `למחוק את הרשומה מתאריך ${formatDateHE(rec?.date)} (${rec?.type || ''})?`,
             confirmLabel: 'מחיקה', danger: true,
-            onConfirm: async () => { if (rec?.photoId) await PhotoDB.remove(rec.photoId); v.maintenance = v.maintenance.filter(m => m.id !== id); saveState(); showToast('הרשומה נמחקה', 'info'); render(); }
+            onConfirm: async () => { if (rec?.photoId) await PhotoDB.remove(rec.photoId); v.maintenance = v.maintenance.filter(m => m.id !== id); markSampleExited(); ui.selectedIds.delete(id); saveState(); showToast('הרשומה נמחקה', 'info'); render(); }
           });
           break;
         }
@@ -5224,9 +5438,165 @@
             onConfirm: async () => {
               await PhotoDB.clearAll();
               const blank = createEmptyVehicle('הרכב שלי');
-              ui.settingsDraft = null; clearInlineEdits();
+              ui.settingsDraft = null; clearInlineEdits(); exitSelectMode();
               appState = { schemaVersion: CURRENT_SCHEMA_VERSION, isSampleMode: false, sampleBannerDismissed: true, lastBackupAt: '', backupNudgeDismissedAt: '', activeVehicleId: blank.id, modules: { ...appState.modules }, preferences: { ...appState.preferences }, vehicles: [blank] };
               saveState(); ui.activeTab = 'dashboard'; showToast('הנתונים נוקו — אפשר להזין את פרטי הרכב שלך!', 'success'); render(); showVehicleEditorModal(blank.id, 'details');
+            }
+          });
+          break;
+        }
+
+        case 'enter-select': {
+          const mode = btn.getAttribute('data-mode');
+          if (!mode) return;
+          ui.selectMode = mode;
+          ui.selectedIds.clear();
+          render();
+          break;
+        }
+        case 'exit-select':
+          exitSelectMode();
+          render();
+          break;
+        case 'toggle-select-item': {
+          const id = btn.getAttribute('data-id');
+          if (!id) return;
+          if (ui.selectedIds.has(id)) ui.selectedIds.delete(id);
+          else ui.selectedIds.add(id);
+          render();
+          break;
+        }
+        case 'select-toggle-all': {
+          const mode = btn.getAttribute('data-mode') || ui.selectMode;
+          const visibleIds = getVisibleIdsForSelectMode(mode);
+          const allSelected = visibleIds.length > 0 && visibleIds.every(id => ui.selectedIds.has(id));
+          ui.selectedIds.clear();
+          if (!allSelected) visibleIds.forEach(id => ui.selectedIds.add(id));
+          render();
+          break;
+        }
+        case 'delete-selected': {
+          const mode = btn.getAttribute('data-mode') || ui.selectMode;
+          const visibleIds = getVisibleIdsForSelectMode(mode);
+          const idsToDelete = visibleIds.filter(id => ui.selectedIds.has(id));
+          if (idsToDelete.length === 0) return;
+          const idSet = new Set(idsToDelete);
+          const n = idsToDelete.length;
+          const metaMap = {
+            maint: { title: `מחיקת ${n} רשומות טיפול`, message: 'הרשומות שנבחרו והקבלות המצורפות אליהן יימחקו לצמיתות. להמשיך?' },
+            trips: { title: `מחיקת ${n} מסלולים`, message: 'המסלולים שנבחרו והתמונות שלהם יימחקו לצמיתות. להמשיך?' },
+            fuel: { title: `מחיקת ${n} רשומות דלק / הוצאות`, message: 'הרשומות שנבחרו יימחקו לצמיתות. להמשיך?' },
+            gear: { title: `מחיקת ${n} פריטי ציוד`, message: `הפריטים שנבחרו יימחקו מרשימת ${ui.gearActiveList === 'car' ? 'הציוד ברכב' : 'צ\'קליסט הטיול'}. להמשיך?` },
+            vehicles: {
+              title: n >= appState.vehicles.length ? 'מחיקת כל הרכבים' : `מחיקת ${n} רכבים`,
+              message: n >= appState.vehicles.length
+                ? 'כל הרכבים והנתונים שלהם יימחקו לצמיתות ותיפתח הזנה נקייה לרכב חדש. להמשיך?'
+                : 'הרכבים שנבחרו, כולל הטיפולים, המסמכים, הטיולים והדלק שלהם, יימחקו לצמיתות. להמשיך?'
+            }
+          };
+          const meta = metaMap[mode];
+          if (!meta) return;
+          showConfirmModal({
+            title: meta.title, message: meta.message, confirmLabel: `מחיקה (${n})`, danger: true,
+            onConfirm: async () => {
+              if (mode === 'maint') {
+                for (const m of v.maintenance) { if (idSet.has(m.id) && m.photoId) await PhotoDB.remove(m.photoId); }
+                v.maintenance = v.maintenance.filter(m => !idSet.has(m.id));
+              } else if (mode === 'trips') {
+                for (const t of v.trips) { if (idSet.has(t.id)) { for (const pid of (t.photoIds || [])) await PhotoDB.remove(pid); } }
+                v.trips = v.trips.filter(t => !idSet.has(t.id));
+              } else if (mode === 'fuel') {
+                v.fuel = v.fuel.filter(f => !idSet.has(f.id));
+              } else if (mode === 'gear') {
+                v.gear[ui.gearActiveList] = (v.gear[ui.gearActiveList] || []).filter(i => !idSet.has(i.id));
+              } else if (mode === 'vehicles') {
+                for (const veh of appState.vehicles) { if (idSet.has(veh.id)) await removeVehicleAssets(veh); }
+                appState.vehicles = appState.vehicles.filter(veh => !idSet.has(veh.id));
+                markSampleExited();
+                exitSelectMode();
+                clearInlineEdits();
+                if (appState.vehicles.length === 0) {
+                  const blank = createEmptyVehicle('הרכב שלי');
+                  appState.vehicles = [blank];
+                  appState.activeVehicleId = blank.id;
+                  saveState();
+                  showToast('כל הרכבים נמחקו — אפשר להזין רכב חדש', 'success');
+                  render();
+                  showVehicleEditorModal(blank.id, 'details');
+                  return;
+                }
+                if (!appState.vehicles.some(veh => veh.id === appState.activeVehicleId)) {
+                  appState.activeVehicleId = appState.vehicles[0].id;
+                }
+                saveState();
+                showToast(n === 1 ? 'רכב אחד נמחק' : `${n} רכבים נמחקו`, 'info');
+                render();
+                return;
+              }
+              markSampleExited();
+              exitSelectMode();
+              saveState();
+              showToast(n === 1 ? 'פריט אחד נמחק' : `${n} פריטים נמחקו`, 'info');
+              render();
+            }
+          });
+          break;
+        }
+        case 'reset-section': {
+          const section = btn.getAttribute('data-section');
+          const resetSpecs = {
+            maint: { title: 'איפוס טיפולים ויומן תחזוקה', msg: `כל רשומות הטיפולים והקבלות של "${v.nickname}" יימחקו לצמיתות.`, done: 'יומן הטיפולים אופס' },
+            consumables: { title: 'איפוס חלקים מתכלים ואחריות', msg: `כל נתוני הצמיגים, המצבר, המגבים והטיימינג של "${v.nickname}" (כולל קבלות) יימחקו לצמיתות.`, done: 'החלקים המתכלים אופסו' },
+            documents: { title: 'איפוס ארנק מסמכים', msg: `כל הקבצים השמורים בארנק המסמכים של "${v.nickname}" יימחקו לצמיתות.`, done: 'ארנק המסמכים אופס' },
+            trips: { title: 'איפוס טיולים ומסלולים', msg: `כל המסלולים והתמונות של "${v.nickname}" יימחקו לצמיתות.`, done: 'הטיולים והמסלולים אופסו' },
+            gear: { title: 'איפוס ציוד וצ\'קליסטים', msg: `כל הפריטים בשתי רשימות הציוד של "${v.nickname}" יימחקו לצמיתות.`, done: 'רשימות הציוד אופסו' },
+            fuel: { title: 'איפוס דלק והוצאות', msg: `כל רשומות התדלוקים וההוצאות של "${v.nickname}" יימחקו לצמיתות.`, done: 'רשומות הדלק וההוצאות אופסו' },
+            kits: { title: 'איפוס כרטיס תאונה וצ\'קליסט טסט', msg: `כל הסימונים, ההערות והתמונות של כרטיס התאונה וצ'קליסט הטסט של "${v.nickname}" יימחקו לצמיתות.`, done: 'כרטיס התאונה וצ\'קליסט הטסט אופסו' },
+            vehicles: { title: 'איפוס כל הרכבים', msg: 'כל הרכבים, הטיפולים, המסמכים והקבצים יימחקו לצמיתות ותיפתח הזנה נקייה לרכב חדש. להמשיך?', done: 'כל הרכבים אופסו — אפשר להזין רכב חדש' }
+          };
+          const spec = resetSpecs[section];
+          if (!spec) return;
+          showConfirmModal({
+            title: spec.title, message: spec.msg, confirmLabel: 'איפוס ומחיקה', danger: true,
+            onConfirm: async () => {
+              if (section === 'maint') {
+                for (const m of v.maintenance) { if (m.photoId) await PhotoDB.remove(m.photoId); }
+                v.maintenance = [];
+              } else if (section === 'consumables') {
+                for (const s of CONSUMABLE_SLOTS) { if (v.consumables?.[s.key]?.receiptId) await PhotoDB.remove(v.consumables[s.key].receiptId); }
+                v.consumables = createEmptyConsumables();
+              } else if (section === 'documents') {
+                for (const s of DOCUMENT_SLOTS) { if (v.documents?.[s.key]) { await PhotoDB.remove(v.documents[s.key]); v.documents[s.key] = null; } }
+              } else if (section === 'trips') {
+                for (const t of v.trips) { for (const pid of (t.photoIds || [])) await PhotoDB.remove(pid); }
+                v.trips = [];
+              } else if (section === 'gear') {
+                v.gear = { car: [], trip: [] };
+              } else if (section === 'fuel') {
+                v.fuel = [];
+              } else if (section === 'kits') {
+                for (const pid of (v.accidentKit?.photoIds || [])) await PhotoDB.remove(pid);
+                v.accidentKit = { checked: {}, notes: '', photoIds: [], updatedAt: '' };
+                v.testPrepChecked = {};
+              } else if (section === 'vehicles') {
+                await PhotoDB.clearAll();
+                const blank = createEmptyVehicle('הרכב שלי');
+                appState.vehicles = [blank];
+                appState.activeVehicleId = blank.id;
+                markSampleExited();
+                exitSelectMode();
+                clearInlineEdits();
+                saveState();
+                showToast(spec.done, 'success');
+                render();
+                showVehicleEditorModal(blank.id, 'details');
+                return;
+              }
+              markSampleExited();
+              exitSelectMode();
+              saveState();
+              showToast(spec.done, 'info');
+              render();
             }
           });
           break;
@@ -5249,7 +5619,7 @@
           ui.dirtyForms.add('trip'); render();
           break;
         }
-        case 'filter-trip-diff': ui.tripFilterDiff = btn.getAttribute('data-diff'); render(); break;
+        case 'filter-trip-diff': ui.tripFilterDiff = btn.getAttribute('data-diff'); if (ui.selectMode === 'trips') ui.selectedIds.clear(); render(); break;
         case 'share-trip': {
           const trip = v.trips.find(t => t.id === btn.getAttribute('data-id')); if (!trip) return;
           const msg = [
@@ -5276,14 +5646,14 @@
           const id = btn.getAttribute('data-id'); const trip = v.trips.find(t => t.id === id);
           showConfirmModal({
             title: 'מחיקת מסלול', message: 'למחוק מסלול זה והתמונות שלו מהיומן?', confirmLabel: 'מחיקה', danger: true,
-            onConfirm: async () => { for (const pid of (trip?.photoIds || [])) await PhotoDB.remove(pid); v.trips = v.trips.filter(t => t.id !== id); saveState(); showToast('המסלול נמחק', 'info'); render(); }
+            onConfirm: async () => { for (const pid of (trip?.photoIds || [])) await PhotoDB.remove(pid); v.trips = v.trips.filter(t => t.id !== id); markSampleExited(); ui.selectedIds.delete(id); saveState(); showToast('המסלול נמחק', 'info'); render(); }
           });
           break;
         }
 
         case 'switch-gear-list': {
           const targetList = btn.getAttribute('data-list');
-          guardUnsavedChanges(() => { clearInlineEdits('gearEdit'); ui.gearActiveList = targetList; render(); }, 'gearEdit');
+          guardUnsavedChanges(() => { clearInlineEdits('gearEdit'); exitSelectMode(); ui.gearActiveList = targetList; render(); }, 'gearEdit');
           break;
         }
         case 'start-edit-gear':
@@ -5292,7 +5662,14 @@
         case 'cancel-edit-gear':
           guardUnsavedChanges(() => { clearInlineEdits('gearEdit'); render(); }, 'gearEdit');
           break;
-        case 'delete-gear-item': v.gear[ui.gearActiveList] = v.gear[ui.gearActiveList].filter(i => i.id !== btn.getAttribute('data-id')); saveState(); render(); break;
+        case 'delete-gear-item': {
+          const id = btn.getAttribute('data-id');
+          v.gear[ui.gearActiveList] = v.gear[ui.gearActiveList].filter(i => i.id !== id);
+          markSampleExited();
+          ui.selectedIds.delete(id);
+          saveState(); render();
+          break;
+        }
         case 'reset-gear-list':
           v.gear[ui.gearActiveList].forEach(i => { i.done = false; }); saveState();
           showToast(ui.gearActiveList === 'car' ? 'סימוני הציוד ברכב אופסו' : 'סימוני צ\'קליסט הטיול אופסו', 'info'); render();
@@ -5309,7 +5686,7 @@
         case 'close-fuel-form':
           guardUnsavedChanges(() => { clearInlineEdits('fuel'); render(); }, 'fuel');
           break;
-        case 'filter-fuel-mode': ui.fuelFilterMode = btn.getAttribute('data-mode'); render(); break;
+        case 'filter-fuel-mode': ui.fuelFilterMode = btn.getAttribute('data-mode'); if (ui.selectMode === 'fuel') ui.selectedIds.clear(); render(); break;
         case 'edit-fuel':
           guardUnsavedChanges(() => {
             clearInlineEdits('fuel');
@@ -5320,7 +5697,7 @@
           const id = btn.getAttribute('data-id');
           showConfirmModal({
             title: 'מחיקת רשומה', message: 'למחוק רשומת דלק/הוצאה זו?', confirmLabel: 'מחיקה', danger: true,
-            onConfirm: () => { v.fuel = v.fuel.filter(f => f.id !== id); saveState(); showToast('הרשומה נמחקה', 'info'); render(); }
+            onConfirm: () => { v.fuel = v.fuel.filter(f => f.id !== id); markSampleExited(); ui.selectedIds.delete(id); saveState(); showToast('הרשומה נמחקה', 'info'); render(); }
           });
           break;
         }
@@ -5352,7 +5729,7 @@
       await PhotoDB.getAllMap();
       saveState();
       render();
-      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
     })();
